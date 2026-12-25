@@ -1,0 +1,225 @@
+import { z } from 'zod';
+import type { BotDifficulty, GameOutcome } from './definition';
+
+export const AvatarConfigSchema = z.object({
+  shellColor: z.string().min(4).max(16),
+  visorStyle: z.enum(['dots', 'happy', 'shades', 'cyclops']),
+  accessory: z.enum(['none', 'crown', 'headphones', 'cap', 'antenna']),
+  backdrop: z.string().min(4).max(16),
+});
+
+export type AvatarConfig = z.infer<typeof AvatarConfigSchema>;
+
+export interface GuestAuthResponse {
+  token: string;
+  playerId: string;
+  nickname: string;
+  avatarConfig: string;
+  locale: 'id' | 'en';
+  tier: 'guest';
+}
+
+export interface PublicRoomSummary {
+  code: string;
+  roomId: string;
+  gameId: string;
+  visibility: 'private' | 'public';
+  locale: 'id' | 'en';
+  region: string;
+  hostNickname: string;
+  playerCount: number;
+  spectatorCount: number;
+  maxPlayers: number;
+  status: 'waiting' | 'playing';
+  updatedAt: number;
+}
+
+export interface RoomPlayer {
+  playerId: string;
+  nickname: string;
+  avatarConfig: string;
+  seatIndex: number;
+  isHost: boolean;
+  isBot: boolean;
+  botDifficulty?: BotDifficulty;
+  ready: boolean;
+  connectionStatus: 'online' | 'reconnecting';
+  standInActive: boolean;
+  inVoice: boolean;
+  voiceMuted: boolean;
+  lastEmote?: { text: string; at: number };
+}
+
+export interface RoomSpectator {
+  playerId: string;
+  nickname: string;
+  avatarConfig: string;
+  connectionStatus: 'online' | 'reconnecting';
+  joinedAt: number;
+  inVoice: boolean;
+  voiceMuted: boolean;
+}
+
+export interface RoomChatMessage {
+  id: string;
+  playerId: string;
+  nickname: string;
+  text: string;
+  kind: 'chat' | 'emote' | 'system';
+  createdAt: number;
+}
+
+export const VoiceSignalPayloadSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('offer'),
+    sdp: z.string().max(32000),
+  }),
+  z.object({
+    kind: z.literal('answer'),
+    sdp: z.string().max(32000),
+  }),
+  z.object({
+    kind: z.literal('ice'),
+    candidate: z.record(z.unknown()),
+  }),
+]);
+
+export type VoiceSignalPayload = z.infer<typeof VoiceSignalPayloadSchema>;
+
+export interface RoomSnapshot {
+  code: string;
+  gameId: string;
+  visibility: 'private' | 'public';
+  locale: 'id' | 'en';
+  region: string;
+  status: 'waiting' | 'playing';
+  maxPlayers: number;
+  hostPlayerId: string;
+  players: RoomPlayer[];
+  spectators: RoomSpectator[];
+  chat: RoomChatMessage[];
+  lastOutcome: GameOutcome | null;
+}
+
+export const ClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('PING'),
+    ts: z.number(),
+  }),
+  z.object({
+    type: z.literal('READY'),
+    ready: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('SWITCH_GAME'),
+    gameId: z.string().min(2).max(40),
+  }),
+  z.object({
+    type: z.literal('SET_VISIBILITY'),
+    visibility: z.enum(['private', 'public']),
+  }),
+  z.object({
+    type: z.literal('SET_LOCALE'),
+    locale: z.enum(['id', 'en']),
+  }),
+  z.object({
+    type: z.literal('ADD_BOT'),
+    difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
+  }),
+  z.object({
+    type: z.literal('REMOVE_MEMBER'),
+    playerId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('START_MATCH'),
+  }),
+  z.object({
+    type: z.literal('STOP_MATCH'),
+  }),
+  z.object({
+    type: z.literal('GAME_ACTION'),
+    action: z.record(z.unknown()),
+  }),
+  z.object({
+    type: z.literal('CHAT_SEND'),
+    text: z.string().min(1).max(200),
+  }),
+  z.object({
+    type: z.literal('EMOTE'),
+    text: z.string().min(1).max(16),
+  }),
+  z.object({
+    type: z.literal('UPDATE_PROFILE'),
+    nickname: z.string().min(2).max(18),
+    avatarConfig: z.string().min(2).max(300),
+  }),
+  z.object({
+    type: z.literal('VOICE_JOIN'),
+  }),
+  z.object({
+    type: z.literal('VOICE_LEAVE'),
+  }),
+  z.object({
+    type: z.literal('VOICE_MUTE'),
+    muted: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('VOICE_SIGNAL'),
+    toPlayerId: z.string().min(1).max(64),
+    payload: VoiceSignalPayloadSchema,
+  }),
+]);
+
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+export type ServerMessage =
+  | {
+      type: 'WELCOME';
+      playerId: string;
+      reconnectToken: string;
+      room: RoomSnapshot;
+      gameView: unknown | null;
+      isSpectator: boolean;
+    }
+  | {
+      type: 'ROOM_STATE';
+      room: RoomSnapshot;
+    }
+  | {
+      type: 'GAME_STATE';
+      gameId: string;
+      view: unknown;
+      isSpectator: boolean;
+    }
+  | {
+      type: 'MATCH_ENDED';
+      gameId: string;
+      outcome: GameOutcome;
+      room: RoomSnapshot;
+    }
+  | {
+      type: 'CHAT_MESSAGE';
+      message: RoomChatMessage;
+    }
+  | {
+      type: 'EMOTE_EVENT';
+      playerId: string;
+      nickname: string;
+      text: string;
+      at: number;
+    }
+  | {
+      type: 'VOICE_SIGNAL';
+      fromPlayerId: string;
+      payload: VoiceSignalPayload;
+    }
+  | {
+      type: 'PONG';
+      ts: number;
+      serverTs: number;
+    }
+  | {
+      type: 'ERROR';
+      code: string;
+      message: string;
+    };

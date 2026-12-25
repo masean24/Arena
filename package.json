@@ -1,0 +1,21 @@
+{
+  "name": "arenaverse",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "dev:web": "pnpm --filter @arenaverse/web dev",
+    "dev:realtime": "pnpm --filter @arenaverse/realtime dev",
+    "build": "pnpm --filter @arenaverse/web build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

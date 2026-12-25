@@ -1,0 +1,19 @@
+{
+  "name": "@arenaverse/config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./brand": "./src/brand.ts",
+    "./games-catalog": "./src/games-catalog.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./profanity": "./src/profanity.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}

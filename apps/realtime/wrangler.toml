@@ -1,0 +1,18 @@
+name = "arenaverse-realtime"
+main = "src/index.ts"
+compatibility_date = "2025-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "LOBBY_REGISTRY", class_name = "LobbyRegistryDO" },
+  { name = "PARTY_ROOM", class_name = "PartyRoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LobbyRegistryDO", "PartyRoomDO"]
+
+[vars]
+GUEST_JWT_SECRET = "dev-local-arenaverse-secret-change-in-prod"
+ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+REGION = "apac"

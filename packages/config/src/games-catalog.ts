@@ -1,0 +1,149 @@
+import type { SupportedLocale } from './brand';
+
+export type GameCategory = 'card' | 'board' | 'party' | '3d';
+export type GameProfile = 'turn-based' | 'realtime-tick';
+export type GameReleaseStatus = 'playable' | 'coming_m2' | 'coming_m3' | 'coming_m4' | 'coming_m5';
+
+export interface GameCatalogEntry {
+  id: string;
+  title: Record<SupportedLocale, string>;
+  subtitle: Record<SupportedLocale, string>;
+  category: GameCategory;
+  profile: GameProfile;
+  status: GameReleaseStatus;
+  minPlayers: number;
+  maxPlayers: number;
+  publicMaxPlayers?: number;
+  rankedEnabled: boolean;
+  soloSupported: boolean;
+  art: string;
+  accentHex: string;
+  estimatedMinutes: string;
+}
+
+export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
+  {
+    id: 'warmup-blitz',
+    title: { id: 'Reflex Blitz', en: 'Reflex Blitz' },
+    subtitle: {
+      id: 'Uji kecepatan klik dengan target bonus rahasia per pemain — aktif sekarang!',
+      en: 'Fast-paced target pad showdown with a secret bonus color per player — live now!',
+    },
+    category: 'party',
+    profile: 'realtime-tick',
+    status: 'playable',
+    minPlayers: 1,
+    maxPlayers: 8,
+    publicMaxPlayers: 8,
+    rankedEnabled: false,
+    soloSupported: true,
+    art: '/art/warmup-blitz.png',
+    accentHex: '#00C2FF',
+    estimatedMinutes: '1 min',
+  },
+  {
+    id: 'color-clash',
+    title: { id: 'Color Clash', en: 'Color Clash' },
+    subtitle: {
+      id: 'Permainan kartu warna cepat dengan kartu aksi, house rules, & teriak CLASH!',
+      en: 'Fast color-matching card game with action stacks, house rules & CLASH calls.',
+    },
+    category: 'card',
+    profile: 'turn-based',
+    status: 'coming_m2',
+    minPlayers: 2,
+    maxPlayers: 8,
+    publicMaxPlayers: 8,
+    rankedEnabled: true,
+    soloSupported: true,
+    art: '/art/color-clash.png',
+    accentHex: '#FF4D6D',
+    estimatedMinutes: '5-8 min',
+  },
+  {
+    id: 'ludo-classic',
+    title: { id: 'Ludo Klasik', en: 'Ludo Classic' },
+    subtitle: {
+      id: 'Balap 4 bidak klasik dengan petak bintang aman & rotasi spectator otomatis.',
+      en: 'Classic 4-token dice race with safe stars and automatic spectator rotation.',
+    },
+    category: 'board',
+    profile: 'turn-based',
+    status: 'coming_m2',
+    minPlayers: 2,
+    maxPlayers: 4,
+    publicMaxPlayers: 4,
+    rankedEnabled: true,
+    soloSupported: true,
+    art: '/art/ludo-classic.png',
+    accentHex: '#10D9A0',
+    estimatedMinutes: '8-12 min',
+  },
+  {
+    id: 'draw-guess',
+    title: { id: 'Tebak Gambar', en: 'Draw & Guess' },
+    subtitle: {
+      id: 'Gambar & tebak kata ID/EN real-time lengkap dengan bot penggambar vektor.',
+      en: 'Real-time ID/EN canvas guessing party with vector-stroke drawing bots.',
+    },
+    category: 'party',
+    profile: 'realtime-tick',
+    status: 'coming_m3',
+    minPlayers: 2,
+    maxPlayers: 8,
+    publicMaxPlayers: 8,
+    rankedEnabled: false,
+    soloSupported: true,
+    art: '/art/draw-guess.png',
+    accentHex: '#FFB703',
+    estimatedMinutes: '6-10 min',
+  },
+  {
+    id: 'mini-golf-3d',
+    title: { id: '3D Mini Golf', en: '3D Mini Golf' },
+    subtitle: {
+      id: '6 lintasan 3D stylized low-poly simultan dengan kontrol tarik-bidik mulus.',
+      en: '6 handcrafted low-poly 3D holes played simultaneously with ghost opponents.',
+    },
+    category: '3d',
+    profile: 'realtime-tick',
+    status: 'coming_m4',
+    minPlayers: 1,
+    maxPlayers: 8,
+    publicMaxPlayers: 8,
+    rankedEnabled: true,
+    soloSupported: true,
+    art: '/art/mini-golf-3d.png',
+    accentHex: '#10D9A0',
+    estimatedMinutes: '5-8 min',
+  },
+  {
+    id: 'knockout-arena-3d',
+    title: { id: '3D Knockout Arena', en: '3D Knockout Arena' },
+    subtitle: {
+      id: 'Bertahan di Hex Drop & Bumper Ring — 20Hz otoritatif & virtual joystick HP.',
+      en: 'Survive Hex Drop & Bumper Ring at 20Hz with mobile virtual joystick.',
+    },
+    category: '3d',
+    profile: 'realtime-tick',
+    status: 'coming_m5',
+    minPlayers: 2,
+    maxPlayers: 8,
+    publicMaxPlayers: 12,
+    rankedEnabled: true,
+    soloSupported: true,
+    art: '/art/knockout-arena-3d.png',
+    accentHex: '#FF6B00',
+    estimatedMinutes: '3-5 min',
+  },
+];
+
+export function getGameById(gameId: string): GameCatalogEntry | undefined {
+  return GAMES_CATALOG.find((g) => g.id === gameId);
+}
+
+export function getMaxPlayersForRoom(gameId: string, visibility: 'private' | 'public'): number {
+  const entry = getGameById(gameId);
+  if (!entry) return 8;
+  return visibility === 'public' ? (entry.publicMaxPlayers ?? entry.maxPlayers) : entry.maxPlayers;
+}

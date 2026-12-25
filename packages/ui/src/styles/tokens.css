@@ -1,0 +1,50 @@
+:root {
+  /* Obsidian-Slate Tactile Surfaces */
+  --av-bg: #0a0e17;
+  --av-bg-elevated: #0f1523;
+  --av-surface: #141c2e;
+  --av-surface-2: #1a243a;
+  --av-surface-3: #22304c;
+
+  /* Crisp Hairlines */
+  --av-border: rgba(255, 255, 255, 0.08);
+  --av-border-strong: rgba(255, 255, 255, 0.14);
+
+  /* Text Hierarchy */
+  --av-text: #f3f6fc;
+  --av-text-muted: #98a6c0;
+  --av-text-dim: #667594;
+
+  /* Brand & Arcade Accents (Zero purple-on-dark cliché) */
+  --av-amber: #ff9f1c;
+  --av-amber-deep: #b86b00;
+  --av-amber-soft: rgba(255, 159, 28, 0.14);
+
+  --av-cyan: #00c2ff;
+  --av-cyan-deep: #007ea8;
+  --av-cyan-soft: rgba(0, 194, 255, 0.14);
+
+  --av-emerald: #10d9a0;
+  --av-emerald-deep: #088f69;
+  --av-emerald-soft: rgba(16, 217, 160, 0.14);
+
+  --av-coral: #ff4d6d;
+  --av-coral-deep: #b3233e;
+  --av-coral-soft: rgba(255, 77, 109, 0.14);
+
+  /* Shape & Depth */
+  --av-radius-sm: 10px;
+  --av-radius-md: 14px;
+  --av-radius-lg: 20px;
+  --av-radius-xl: 24px;
+  --av-shadow-card: 0 14px 34px rgba(2, 6, 16, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --av-shadow-pop: 0 22px 60px rgba(0, 0, 0, 0.65);
+
+  /* Typography */
+  --av-font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  --av-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --av-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Transitions */
+  --av-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}

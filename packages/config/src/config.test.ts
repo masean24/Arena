@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { censorProfanity, containsProfanity, sanitizeNickname } from './profanity';
+import { getMessages } from './i18n';
+import { GAMES_CATALOG, getMaxPlayersForRoom } from './games-catalog';
+
+function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out.push(...flattenKeys(v as Record<string, unknown>, key));
+    } else {
+      out.push(key);
+    }
+  }
+  return out.sort();
+}
+
+describe('@arenaverse/config', () => {
+  it('censors ID and EN profanity without harming normal words', () => {
+    expect(containsProfanity('Halo teman semua, gas main!')).toBe(false);
+    expect(censorProfanity('Jangan goblok dong shit')).toBe('Jangan ****** dong ****');
+    expect(censorProfanity('Classic class assignment')).toBe('Classic class assignment');
+    expect(sanitizeNickname('  a  ')).toBe('Player');
+    expect(sanitizeNickname('Budi   Santoso')).toBe('Budi Santoso');
+  });
+
+  it('maintains 100% i18n key parity between ID and EN', () => {
+    const idKeys = flattenKeys(getMessages('id') as unknown as Record<string, unknown>);
+    const enKeys = flattenKeys(getMessages('en') as unknown as Record<string, unknown>);
+    expect(enKeys).toEqual(idKeys);
+  });
+
+  it('defines catalog capacities accurately for Party vs Public rooms', () => {
+    expect(GAMES_CATALOG.length).toBe(6);
+    expect(getMaxPlayersForRoom('ludo-classic', 'private')).toBe(4);
+    expect(getMaxPlayersForRoom('knockout-arena-3d', 'private')).toBe(8);
+    expect(getMaxPlayersForRoom('knockout-arena-3d', 'public')).toBe(12);
+  });
+});
