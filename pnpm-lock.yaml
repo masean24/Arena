@@ -196,6 +196,9 @@ importers:
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
+      '@arenaverse/game-connect-four':
+        specifier: workspace:*
+        version: link:../../packages/games/connect-four
       '@arenaverse/game-draw-guess':
         specifier: workspace:*
         version: link:../../packages/games/draw-guess
@@ -211,6 +214,12 @@ importers:
       '@arenaverse/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
+      '@arenaverse/game-trivia-arena':
+        specifier: workspace:*
+        version: link:../../packages/games/trivia-arena
+      '@arenaverse/game-undercover':
+        specifier: workspace:*
+        version: link:../../packages/games/undercover
       zod:
         specifier: ^3.25.0
         version: 3.25.76
@@ -236,6 +245,9 @@ importers:
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
+      '@arenaverse/game-connect-four':
+        specifier: workspace:*
+        version: link:../../packages/games/connect-four
       '@arenaverse/game-draw-guess':
         specifier: workspace:*
         version: link:../../packages/games/draw-guess
@@ -251,6 +263,12 @@ importers:
       '@arenaverse/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
+      '@arenaverse/game-trivia-arena':
+        specifier: workspace:*
+        version: link:../../packages/games/trivia-arena
+      '@arenaverse/game-undercover':
+        specifier: workspace:*
+        version: link:../../packages/games/undercover
       '@arenaverse/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -325,6 +343,34 @@ importers:
         version: 5.9.3
 
   packages/games/color-clash:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/connect-four:
     dependencies:
       '@arenaverse/game-sdk':
         specifier: workspace:*
@@ -481,6 +527,65 @@ importers:
       three:
         specifier: ^0.188.0
         version: 0.188.0
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/trivia-arena:
+    dependencies:
+      '@arenaverse/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/undercover:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

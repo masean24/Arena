@@ -761,6 +761,7 @@ export default function PartyRoomPage({
                           sendWs({
                             type: 'SET_HOUSE_RULES',
                             houseRules: {
+                              ...room.houseRules,
                               stackDrawCards: room.houseRules?.stackDrawCards === false,
                             },
                           })
@@ -769,6 +770,91 @@ export default function PartyRoomPage({
                         {locale === 'en' ? 'Stack +2 / +4' : 'Tumpuk +2 / +4'}:{' '}
                         {room.houseRules?.stackDrawCards === false ? 'OFF' : 'ON'}
                       </button>
+                    </div>
+                  )}
+
+                  {room.gameId === 'undercover' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        id="rule-undercover-mrwhite"
+                        disabled={!isHost}
+                        className="av-chip"
+                        data-active={room.houseRules?.enableMrWhite !== false}
+                        onClick={() =>
+                          sendWs({
+                            type: 'SET_HOUSE_RULES',
+                            houseRules: {
+                              ...room.houseRules,
+                              enableMrWhite: room.houseRules?.enableMrWhite === false,
+                            },
+                          })
+                        }
+                      >
+                        Mr. White (5–8p): {room.houseRules?.enableMrWhite === false ? 'OFF' : 'ON'}
+                      </button>
+                    </div>
+                  )}
+
+                  {room.gameId === 'connect-four' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {([
+                        { id: 'connect4', label: 'Connect 4 (7×6)' },
+                        { id: 'gomoku', label: 'Gomoku (15×15)' },
+                      ] as const).map((v) => {
+                        const currentVariant = room.houseRules?.variant === 'gomoku' ? 'gomoku' : 'connect4';
+                        return (
+                          <button
+                            key={v.id}
+                            id={`rule-c4-${v.id}`}
+                            type="button"
+                            disabled={!isHost}
+                            className="av-chip"
+                            data-active={currentVariant === v.id}
+                            onClick={() =>
+                              sendWs({
+                                type: 'SET_HOUSE_RULES',
+                                houseRules: { ...room.houseRules, variant: v.id },
+                              })
+                            }
+                          >
+                            {v.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {room.gameId === 'trivia-arena' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {([
+                        { id: 'all', idLabel: 'Semua', enLabel: 'All' },
+                        { id: 'indonesia', idLabel: 'Indonesia', enLabel: 'Indonesia' },
+                        { id: 'science', idLabel: 'Sains', enLabel: 'Science' },
+                        { id: 'pop', idLabel: 'Pop', enLabel: 'Pop' },
+                        { id: 'sports', idLabel: 'Olahraga', enLabel: 'Sports' },
+                        { id: 'tech', idLabel: 'Teknologi', enLabel: 'Tech' },
+                      ] as const).map((cat) => {
+                        const activeCat = typeof room.houseRules?.category === 'string' ? room.houseRules.category : 'all';
+                        return (
+                          <button
+                            key={cat.id}
+                            id={`rule-trivia-${cat.id}`}
+                            type="button"
+                            disabled={!isHost}
+                            className="av-chip"
+                            data-active={activeCat === cat.id}
+                            onClick={() =>
+                              sendWs({
+                                type: 'SET_HOUSE_RULES',
+                                houseRules: { ...room.houseRules, category: cat.id },
+                              })
+                            }
+                          >
+                            {locale === 'en' ? cat.enLabel : cat.idLabel}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 

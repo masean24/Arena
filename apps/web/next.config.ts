@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     '@arenaverse/game-draw-guess',
     '@arenaverse/game-mini-golf-3d',
     '@arenaverse/game-knockout-arena-3d',
+    '@arenaverse/game-undercover',
+    '@arenaverse/game-connect-four',
+    '@arenaverse/game-trivia-arena',
   ],
   images: {
     unoptimized: true,

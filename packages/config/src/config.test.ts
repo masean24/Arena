@@ -33,8 +33,9 @@ describe('@arenaverse/config', () => {
   });
 
   it('defines catalog capacities accurately for Party vs Public rooms', () => {
-    expect(GAMES_CATALOG.length).toBe(6);
+    expect(GAMES_CATALOG.length).toBe(9);
     expect(getMaxPlayersForRoom('ludo-classic', 'private')).toBe(4);
+    expect(getMaxPlayersForRoom('connect-four', 'private')).toBe(2);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'private')).toBe(8);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'public')).toBe(12);
   });

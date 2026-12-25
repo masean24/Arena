@@ -8,6 +8,9 @@ import type { LudoPlayerView } from '@arenaverse/game-ludo-classic';
 import type { DrawGuessPlayerView } from '@arenaverse/game-draw-guess';
 import type { MiniGolfPlayerView } from '@arenaverse/game-mini-golf-3d';
 import type { KnockoutPlayerView } from '@arenaverse/game-knockout-arena-3d';
+import type { UndercoverPlayerView } from '@arenaverse/game-undercover';
+import type { ConnectFourPlayerView } from '@arenaverse/game-connect-four';
+import type { TriviaPlayerView } from '@arenaverse/game-trivia-arena';
 import { ReflexBlitzBoard } from './ReflexBlitzBoard';
 
 const ColorClashStage = dynamic(
@@ -33,6 +36,21 @@ const MiniGolf3DStage = dynamic(
 const KnockoutArena3DStage = dynamic(
   () => import('@arenaverse/game-knockout-arena-3d/client').then((m) => m.KnockoutArena3DStage),
   { ssr: false, loading: () => <div className="av-empty-box">Loading 3D Knockout Arena...</div> },
+);
+
+const UndercoverStage = dynamic(
+  () => import('@arenaverse/game-undercover/client').then((m) => m.UndercoverStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Undercover...</div> },
+);
+
+const ConnectFourStage = dynamic(
+  () => import('@arenaverse/game-connect-four/client').then((m) => m.ConnectFourStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Connect 4...</div> },
+);
+
+const TriviaArenaStage = dynamic(
+  () => import('@arenaverse/game-trivia-arena/client').then((m) => m.TriviaArenaStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Trivia Arena...</div> },
 );
 
 export interface GameStageRendererProps {
@@ -134,6 +152,48 @@ export function GameStageRenderer({
     return (
       <KnockoutArena3DStage
         view={view as KnockoutPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'undercover') {
+    return (
+      <UndercoverStage
+        view={view as UndercoverPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'connect-four') {
+    return (
+      <ConnectFourStage
+        view={view as ConnectFourPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'trivia-arena') {
+    return (
+      <TriviaArenaStage
+        view={view as TriviaPlayerView}
         locale={locale}
         isSpectator={isSpectator}
         onAction={(a) => onAction(a as unknown as Record<string, unknown>)}

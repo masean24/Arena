@@ -50,6 +50,12 @@ export default function UniversalSoloPage({
 
   const [difficulty, setDifficulty] = useState<BotDifficulty>('medium');
   const [botCount, setBotCount] = useState(Math.max(minBots, Math.min(2, maxBots)));
+  const [houseRules, setHouseRules] = useState<Record<string, string | number | boolean>>({
+    stackDrawCards: true,
+    enableMrWhite: true,
+    variant: 'connect4',
+    category: 'all',
+  });
   const [view, setView] = useState<{ phase?: string; outcome?: GameOutcome | null } | null>(null);
   const stateRef = useRef<unknown | null>(null);
   const matchPlayerIdRef = useRef<string>(playerId);
@@ -106,7 +112,7 @@ export default function UniversalSoloPage({
     seedRef.current = seed;
     const initial = def.createInitialState(
       players,
-      { seed, locale, mode: 'solo', houseRules: { stackDrawCards: true } },
+      { seed, locale, mode: 'solo', houseRules },
       nowMs,
     );
     stateRef.current = initial;
@@ -254,6 +260,78 @@ export default function UniversalSoloPage({
                       ))}
                     </div>
                   </div>
+
+                  {gameId === 'undercover' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Mode' : 'Aturan Room'}</label>
+                      <div className="av-filter-bar">
+                        <button
+                          type="button"
+                          id="solo-rule-mrwhite"
+                          className="av-chip"
+                          data-active={houseRules.enableMrWhite !== false}
+                          onClick={() =>
+                            setHouseRules((prev) => ({
+                              ...prev,
+                              enableMrWhite: prev.enableMrWhite === false,
+                            }))
+                          }
+                        >
+                          Mr. White (5–8p): {houseRules.enableMrWhite === false ? 'OFF' : 'ON'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'connect-four' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Board Variant' : 'Varian Papan'}</label>
+                      <div className="av-filter-bar">
+                        {([
+                          { id: 'connect4', label: 'Connect 4 (7×6)' },
+                          { id: 'gomoku', label: 'Gomoku (15×15)' },
+                        ] as const).map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            id={`solo-rule-c4-${v.id}`}
+                            className="av-chip"
+                            data-active={(houseRules.variant ?? 'connect4') === v.id}
+                            onClick={() => setHouseRules((prev) => ({ ...prev, variant: v.id }))}
+                          >
+                            {v.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'trivia-arena' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Category' : 'Kategori'}</label>
+                      <div className="av-filter-bar">
+                        {([
+                          { id: 'all', idLabel: 'Semua', enLabel: 'All' },
+                          { id: 'indonesia', idLabel: 'Indonesia', enLabel: 'Indonesia' },
+                          { id: 'science', idLabel: 'Sains', enLabel: 'Science' },
+                          { id: 'pop', idLabel: 'Pop', enLabel: 'Pop' },
+                          { id: 'sports', idLabel: 'Olahraga', enLabel: 'Sports' },
+                          { id: 'tech', idLabel: 'Teknologi', enLabel: 'Tech' },
+                        ] as const).map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            id={`solo-rule-trivia-${cat.id}`}
+                            className="av-chip"
+                            data-active={(houseRules.category ?? 'all') === cat.id}
+                            onClick={() => setHouseRules((prev) => ({ ...prev, category: cat.id }))}
+                          >
+                            {locale === 'en' ? cat.enLabel : cat.idLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <ArcadeButton id="solo-start-btn" variant="primary" size="lg" onClick={startGame}>
