@@ -10,7 +10,7 @@ import {
   type PlayerSlot,
 } from '@arenaverse/game-sdk';
 import { ArcadeButton } from '@arenaverse/ui';
-import { ArrowLeft, Bot, Play } from 'lucide-react';
+import { ArrowLeft, Bot, Play, RotateCcw } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
 import { GameStageRenderer } from '@/components/GameStageRenderer';
@@ -48,6 +48,7 @@ export default function UniversalSoloPage({
   const [botCount, setBotCount] = useState(Math.max(minBots, Math.min(2, maxBots)));
   const [view, setView] = useState<{ phase?: string } | null>(null);
   const stateRef = useRef<unknown | null>(null);
+  const matchPlayerIdRef = useRef<string>(playerId);
   const botScheduleRef = useRef<Record<string, number>>({});
   const seedRef = useRef<number>(1);
   const lastTickRef = useRef<number>(0);
@@ -55,9 +56,12 @@ export default function UniversalSoloPage({
   const startGame = () => {
     if (!def) return;
     const nowMs = Date.now();
+    const activePid = playerId;
+    matchPlayerIdRef.current = activePid;
+
     const players: PlayerSlot[] = [
       {
-        playerId,
+        playerId: activePid,
         nickname,
         avatarConfig: avatarSerialized,
         isBot: false,
@@ -83,7 +87,7 @@ export default function UniversalSoloPage({
     stateRef.current = initial;
     botScheduleRef.current = {};
     lastTickRef.current = nowMs;
-    setView(def.projectStateForPlayer(initial, playerId) as { phase?: string });
+    setView(def.projectStateForPlayer(initial, activePid) as { phase?: string });
   };
 
   useEffect(() => {
@@ -116,17 +120,20 @@ export default function UniversalSoloPage({
       }
 
       stateRef.current = next;
-      setView(def.projectStateForPlayer(next, playerId) as { phase?: string });
+      setView(def.projectStateForPlayer(next, matchPlayerIdRef.current) as { phase?: string });
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [botCount, def, difficulty, playerId, view?.phase]);
+  }, [botCount, def, difficulty, view?.phase]);
 
   const handleAction = (action: Record<string, unknown>) => {
     if (!def || !stateRef.current) return;
-    const next = def.applyAction(stateRef.current, playerId, action, Date.now());
+    const activePid = matchPlayerIdRef.current;
+    const check = def.validateAction(stateRef.current, activePid, action);
+    if (!check.ok) return;
+    const next = def.applyAction(stateRef.current, activePid, action, Date.now());
     stateRef.current = next;
-    setView(def.projectStateForPlayer(next, playerId) as { phase?: string });
+    setView(def.projectStateForPlayer(next, activePid) as { phase?: string });
   };
 
   const botCounts = Array.from({ length: maxBots - minBots + 1 }, (_, i) => minBots + i);
@@ -141,9 +148,17 @@ export default function UniversalSoloPage({
             <ArrowLeft size={16} />
             {t('blitz.backLobby')}
           </ArcadeButton>
-          <span className="av-badge av-badge-live">
-            <Bot size={13} /> Offline Solo Mode
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {view && def && (
+              <ArcadeButton id="solo-restart-btn" variant="secondary" size="sm" onClick={startGame}>
+                <RotateCcw size={14} />
+                {t('blitz.restart')}
+              </ArcadeButton>
+            )}
+            <span className="av-badge av-badge-live">
+              <Bot size={13} /> Offline Solo Mode
+            </span>
+          </div>
         </div>
 
         <section className="av-stage-panel">

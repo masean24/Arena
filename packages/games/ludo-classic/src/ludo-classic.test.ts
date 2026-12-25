@@ -43,12 +43,12 @@ describe('@arenaverse/game-ludo-classic', () => {
       { seed: 22, locale: 'id', mode: 'party' },
       0,
     );
-    state.players[0].tokens = [LUDO_FINISH_PROGRESS, LUDO_FINISH_PROGRESS, LUDO_FINISH_PROGRESS, 55];
+    state.players[0].tokens = [LUDO_FINISH_PROGRESS, LUDO_FINISH_PROGRESS, LUDO_FINISH_PROGRESS, 54];
     state.turnSubPhase = 'move';
-    state.diceValue = 3; // overshoots 57 -> illegal!
+    state.diceValue = 3; // overshoots 56 -> illegal!
     expect(ludoClassicGame.validateAction(state, 'p1', { type: 'MOVE_TOKEN', tokenIndex: 3 }).ok).toBe(false);
 
-    state.diceValue = 2; // exact 57 -> WIN!
+    state.diceValue = 2; // exact 56 -> WIN!
     state = ludoClassicGame.applyAction(state, 'p1', { type: 'MOVE_TOKEN', tokenIndex: 3 }, 300);
     expect(state.phase).toBe('finished');
     expect(ludoClassicGame.getOutcome(state)?.rankings[0].playerId).toBe('p1');

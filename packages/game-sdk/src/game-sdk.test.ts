@@ -76,4 +76,40 @@ describe('@arenaverse/game-sdk', () => {
     expect(action!.type).toBe('HIT_PAD');
     expect(action!.roundNumber).toBe(active.roundNumber);
   });
+
+  it('prevents bots from sniping immediately after countdown ends or round advances', () => {
+    let state = warmupBlitzGame.createInitialState(
+      [{ playerId: 'bot1', nickname: 'Bot', avatarConfig: '{}', isBot: true, botDifficulty: 'medium', seatIndex: 0 }],
+      { seed: 321, locale: 'en', mode: 'solo' },
+      1000,
+    );
+    state = warmupBlitzGame.tick!(state, 3000, 4000);
+    let view = warmupBlitzGame.projectStateForPlayer(state, 'bot1');
+    expect(view.roundStartedAt).toBe(4000);
+
+    // At t=0 after countdown starts, all difficulties must wait
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'easy', createMulberry32(1), 4000)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'medium', createMulberry32(1), 4000)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'hard', createMulberry32(1), 4000)).toBeNull();
+
+    // Right before each threshold -> still null; at threshold -> acts
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'hard', createMulberry32(1), 4259)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'hard', createMulberry32(1), 4260)).not.toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'medium', createMulberry32(1), 4419)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'medium', createMulberry32(1), 4420)).not.toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'easy', createMulberry32(1), 4649)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'easy', createMulberry32(1), 4650)).not.toBeNull();
+
+    // Round advance resets roundStartedAt
+    state = warmupBlitzGame.applyAction(
+      state,
+      'bot1',
+      { type: 'HIT_PAD', padIndex: state.activePadIndex, roundNumber: state.roundNumber },
+      5000,
+    );
+    view = warmupBlitzGame.projectStateForPlayer(state, 'bot1');
+    expect(view.roundStartedAt).toBe(5000);
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'hard', createMulberry32(2), 5000)).toBeNull();
+    expect(warmupBlitzGame.computeBotAction(view, 'bot1', 'hard', createMulberry32(2), 5260)).not.toBeNull();
+  });
 });

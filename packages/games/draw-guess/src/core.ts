@@ -46,6 +46,7 @@ export interface DrawGuessState {
   turnNumber: number;
   totalTurns: number;
   phaseRemainingMs: number;
+  phaseEndsAt: number;
   turnDurationMs: number;
   wordChoices: string[]; // WordEntry IDs
   activeWordId: string | null;
@@ -129,12 +130,13 @@ function revealOneLetter(state: DrawGuessState): number[] {
 
 function sanitizeStroke(st: VectorStroke): VectorStroke | null {
   if (!st || typeof st.color !== 'string' || !Array.isArray(st.points) || st.points.length === 0) return null;
-  const cleanPoints: [number, number][] = st.points.slice(0, 120).map((p) => [
+  const cleanPoints: [number, number][] = st.points.slice(0, 400).map((p) => [
     Math.max(0, Math.min(1, Number(p[0]) || 0)),
     Math.max(0, Math.min(1, Number(p[1]) || 0)),
   ]);
+  const color = st.color === 'ERASER' ? 'ERASER' : st.color.slice(0, 16);
   return {
-    color: st.color.slice(0, 16),
+    color,
     size: Math.max(2, Math.min(28, Number(st.size) || 6)),
     points: cleanPoints,
   };
@@ -173,7 +175,7 @@ export function createDrawGuessDefinition(
     rankedEnabled: false,
     overflowPolicy: 'spectate-rotate',
 
-    createInitialState(players: PlayerSlot[], config: GameConfig): DrawGuessState {
+    createInitialState(players: PlayerSlot[], config: GameConfig, nowMs: number): DrawGuessState {
       return {
         seed: config.seed,
         rngCounter: 1,
@@ -190,8 +192,9 @@ export function createDrawGuessDefinition(
         })),
         drawerIndex: 0,
         turnNumber: 1,
-        totalTurns: Math.min(players.length * 2, 8),
+        totalTurns: players.length >= 5 ? players.length : Math.min(players.length * 2, 8),
         phaseRemainingMs: CHOOSE_MS,
+        phaseEndsAt: nowMs + CHOOSE_MS,
         turnDurationMs: DRAW_MS,
         wordChoices: pickWordChoices(config.seed, 1),
         activeWordId: null,
@@ -234,7 +237,7 @@ export function createDrawGuessDefinition(
       return { ok: false as const, reason: 'UNKNOWN_ACTION' };
     },
 
-    applyAction(state: DrawGuessState, playerId: string, action: DrawGuessAction): DrawGuessState {
+    applyAction(state: DrawGuessState, playerId: string, action: DrawGuessAction, nowMs: number): DrawGuessState {
       const check = this.validateAction(state, playerId, action);
       if (!check.ok) return state;
 
@@ -244,6 +247,7 @@ export function createDrawGuessDefinition(
           phase: 'drawing',
           activeWordId: action.wordId,
           phaseRemainingMs: DRAW_MS,
+          phaseEndsAt: nowMs + DRAW_MS,
           revealedHintIndices: [],
           strokes: [],
           closeGuessFeedback: {},
@@ -309,6 +313,7 @@ export function createDrawGuessDefinition(
           closeGuessFeedback: nextClose,
           phase: allGuessed ? 'turn_reveal' : state.phase,
           phaseRemainingMs: allGuessed ? REVEAL_MS : state.phaseRemainingMs,
+          phaseEndsAt: allGuessed ? nowMs + REVEAL_MS : state.phaseEndsAt,
         };
       }
 
@@ -340,17 +345,24 @@ export function createDrawGuessDefinition(
       };
     },
 
-    tick(state: DrawGuessState, dtMs: number): DrawGuessState {
+    tick(state: DrawGuessState, dtMs: number, nowMs: number): DrawGuessState {
       if (state.phase === 'finished') return state;
-      const nextRemaining = Math.max(0, state.phaseRemainingMs - dtMs);
+      let nextRemaining = Math.max(0, state.phaseEndsAt - nowMs);
+      if (dtMs >= state.phaseRemainingMs) nextRemaining = 0;
 
       if (state.phase === 'choosing_word') {
-        if (nextRemaining > 0) return { ...state, phaseRemainingMs: nextRemaining };
+        if (nextRemaining > 0) {
+          if (Math.ceil(nextRemaining / 1000) === Math.ceil(state.phaseRemainingMs / 1000)) {
+            return state;
+          }
+          return { ...state, phaseRemainingMs: nextRemaining };
+        }
         return {
           ...state,
           phase: 'drawing',
           activeWordId: state.wordChoices[0] ?? WORD_BANK[0].id,
           phaseRemainingMs: DRAW_MS,
+          phaseEndsAt: nowMs + DRAW_MS,
           revealedHintIndices: [],
           strokes: [],
         };
@@ -364,20 +376,32 @@ export function createDrawGuessDefinition(
           hints = revealOneLetter({ ...state, revealedHintIndices: hints });
         }
         if (nextRemaining > 0) {
+          if (
+            hints === state.revealedHintIndices &&
+            Math.ceil(nextRemaining / 1000) === Math.ceil(state.phaseRemainingMs / 1000)
+          ) {
+            return state;
+          }
           return { ...state, phaseRemainingMs: nextRemaining, revealedHintIndices: hints };
         }
         return {
           ...state,
           phase: 'turn_reveal',
           phaseRemainingMs: REVEAL_MS,
+          phaseEndsAt: nowMs + REVEAL_MS,
           revealedHintIndices: hints,
         };
       }
 
       // turn_reveal -> next turn or finished
-      if (nextRemaining > 0) return { ...state, phaseRemainingMs: nextRemaining };
+      if (nextRemaining > 0) {
+        if (Math.ceil(nextRemaining / 1000) === Math.ceil(state.phaseRemainingMs / 1000)) {
+          return state;
+        }
+        return { ...state, phaseRemainingMs: nextRemaining };
+      }
       if (state.turnNumber >= state.totalTurns) {
-        return { ...state, phase: 'finished', phaseRemainingMs: 0 };
+        return { ...state, phase: 'finished', phaseRemainingMs: 0, phaseEndsAt: nowMs };
       }
       const nextCounter = state.rngCounter + 1;
       return {
@@ -387,6 +411,7 @@ export function createDrawGuessDefinition(
         drawerIndex: (state.drawerIndex + 1) % state.players.length,
         rngCounter: nextCounter,
         phaseRemainingMs: CHOOSE_MS,
+        phaseEndsAt: nowMs + CHOOSE_MS,
         wordChoices: pickWordChoices(state.seed, nextCounter),
         activeWordId: null,
         revealedHintIndices: [],

@@ -42,6 +42,7 @@ export interface ColorClashState {
   pendingDrawCount: number;
   turnRemainingMs: number;
   turnDurationMs: number;
+  turnEndsAt: number;
   stackDrawCards: boolean;
   players: ColorClashPlayer[];
   winnerId: string | null;
@@ -254,6 +255,7 @@ export function createColorClashDefinition(
         pendingDrawCount: 0,
         turnRemainingMs: TURN_MS,
         turnDurationMs: TURN_MS,
+        turnEndsAt: nowMs + TURN_MS,
         stackDrawCards,
         players: clashPlayers,
         winnerId: null,
@@ -357,6 +359,12 @@ export function createColorClashDefinition(
         const draw = drawCardsFromDeck(state, drawCount);
         me.hand.push(...draw.drawn);
         me.calledClash = false;
+        let catchablePlayerId = state.catchablePlayerId;
+        if (catchablePlayerId === me.playerId && me.hand.length >= 2) {
+          catchablePlayerId = null;
+        } else if (catchablePlayerId && catchablePlayerId !== me.playerId) {
+          catchablePlayerId = null;
+        }
         const nextTurn = nextIndex(state.currentTurnIndex, 1, state.direction, players.length);
         return {
           ...state,
@@ -367,6 +375,8 @@ export function createColorClashDefinition(
           pendingDrawCount: 0,
           currentTurnIndex: nextTurn,
           turnRemainingMs: TURN_MS,
+          turnEndsAt: nowMs + TURN_MS,
+          catchablePlayerId,
           lastEvent: isEn
             ? `${me.nickname} drew ${draw.drawn.length} card${draw.drawn.length > 1 ? 's' : ''}`
             : `${me.nickname} ambil ${draw.drawn.length} kartu`,
@@ -426,8 +436,12 @@ export function createColorClashDefinition(
         };
       }
 
-      // Check CLASH vulnerability if dropping to 1 card without pre-calling CLASH
+      // Clear previous player's stale CLASH vulnerability when the next player completes their turn,
+      // then mark me catchable if I just dropped to 1 card without calling CLASH.
       let catchablePlayerId: string | null = state.catchablePlayerId;
+      if (catchablePlayerId && catchablePlayerId !== me.playerId) {
+        catchablePlayerId = null;
+      }
       if (me.hand.length === 1) {
         if (!me.calledClash) {
           catchablePlayerId = me.playerId;
@@ -447,6 +461,7 @@ export function createColorClashDefinition(
         pendingDrawCount,
         currentTurnIndex: nextTurn,
         turnRemainingMs: TURN_MS,
+        turnEndsAt: nowMs + TURN_MS,
         catchablePlayerId,
         lastEvent: eventMsg,
         lastEventAt: nowMs,
@@ -455,13 +470,14 @@ export function createColorClashDefinition(
 
     tick(state: ColorClashState, dtMs: number, nowMs: number): ColorClashState {
       if (state.phase !== 'playing') return state;
-      const nextRemaining = Math.max(0, state.turnRemainingMs - dtMs);
-      if (nextRemaining > 0) {
-        // Only trigger state mutation on second boundaries to minimize WS traffic
-        if (Math.ceil(nextRemaining / 1000) === Math.ceil(state.turnRemainingMs / 1000)) {
-          return { ...state, turnRemainingMs: nextRemaining };
+      let rem = Math.max(0, state.turnEndsAt - nowMs);
+      if (dtMs >= state.turnRemainingMs) rem = 0;
+      if (rem > 0) {
+        // Only trigger state mutation on second boundaries to minimize SQLite/WS traffic
+        if (Math.ceil(rem / 1000) === Math.ceil(state.turnRemainingMs / 1000)) {
+          return state;
         }
-        return { ...state, turnRemainingMs: nextRemaining };
+        return { ...state, turnRemainingMs: rem };
       }
       const active = state.players[state.currentTurnIndex];
       if (!active) return state;

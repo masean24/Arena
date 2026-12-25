@@ -79,4 +79,23 @@ describe('@arenaverse/game-mini-golf-3d', () => {
     s = miniGolf3dGame.applyAction(s, 'b1', act!, 0);
     expect(miniGolf3dGame.computeBotAction(miniGolf3dGame.projectStateForPlayer(s, 'b1'), 'b1', 'hard', createMulberry32(4), 100)).toBeNull();
   });
+
+  it('wakes a resting ball when hit by the moving gate', () => {
+    let s = miniGolf3dGame.createInitialState(
+      [{ playerId: 'p1', nickname: 'GateTest', avatarConfig: '{}', isBot: false, seatIndex: 0 }],
+      { seed: 12, locale: 'en', mode: 'solo' },
+      0,
+    );
+    s.holeIndex = 3; // Windmill Crossing has movingGate at cz=-0.6, w=1.8, d=0.45, axis='x'
+    s.elapsedMs = 0;
+    s.players[0].x = 1.1; // just to the right of the gate (right edge at 0.9 + radius 0.22 = 1.12)
+    s.players[0].z = -0.6;
+    s.players[0].vx = 0;
+    s.players[0].vz = 0;
+    s.players[0].moving = false;
+
+    s = miniGolf3dGame.tick!(s, 50, 50);
+    expect(s.players[0].moving).toBe(true);
+    expect(s.players[0].vx).toBeGreaterThan(0);
+  });
 });

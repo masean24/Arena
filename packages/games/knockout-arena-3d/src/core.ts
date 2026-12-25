@@ -78,6 +78,8 @@ export interface KnockoutPlayerState {
   bumps: number;
   dashCooldownMs: number;
   dashActiveMs: number;
+  sweeperCooldownMs: number;
+  bumpCooldownMs: number;
   eliminatedAtMs: number | null;
   input: KnockoutInput;
 }
@@ -107,7 +109,7 @@ export interface KnockoutPlayerView {
   arenaRadius: number;
   sweeperAngle: number;
   hexTiles: HexTile[];
-  players: Array<Omit<KnockoutPlayerState, 'botDifficulty' | 'input'>>;
+  players: Array<Omit<KnockoutPlayerState, 'botDifficulty' | 'input' | 'sweeperCooldownMs' | 'bumpCooldownMs'>>;
   myPlayerId: string | null;
   stageWinnerName: string;
   outcome: GameOutcome | null;
@@ -255,6 +257,8 @@ export function createKnockoutArenaDefinition(
           bumps: 0,
           dashCooldownMs: 0,
           dashActiveMs: 0,
+          sweeperCooldownMs: 0,
+          bumpCooldownMs: 0,
           eliminatedAtMs: null,
           input: { moveX: 0, moveZ: 0, jumpQueued: false, dashQueued: false },
         })),
@@ -337,6 +341,8 @@ export function createKnockoutArenaDefinition(
             alive: true,
             dashCooldownMs: 0,
             dashActiveMs: 0,
+            sweeperCooldownMs: 0,
+            bumpCooldownMs: 0,
             eliminatedAtMs: null,
             input: { moveX: 0, moveZ: 0, jumpQueued: false, dashQueued: false },
           })),
@@ -368,6 +374,8 @@ export function createKnockoutArenaDefinition(
         if (!p.alive) continue;
         p.dashCooldownMs = Math.max(0, p.dashCooldownMs - clampedDtMs);
         p.dashActiveMs = Math.max(0, p.dashActiveMs - clampedDtMs);
+        p.sweeperCooldownMs = Math.max(0, p.sweeperCooldownMs - clampedDtMs);
+        p.bumpCooldownMs = Math.max(0, p.bumpCooldownMs - clampedDtMs);
 
         const [mx, mz] = clampMoveVector(p.input.moveX, p.input.moveZ);
         if (Math.hypot(mx, mz) > 0.08) {
@@ -401,18 +409,19 @@ export function createKnockoutArenaDefinition(
 
         // Gravity & integrate position
         p.vy -= GRAVITY * dtSec;
+        const prevY = p.y;
         p.x += p.vx * dtSec;
         p.y += p.vy * dtSec;
         p.z += p.vz * dtSec;
 
-        // Ground collision check
+        // Ground collision check (uses prevY to prevent high-speed tunneling)
         let onSolid = false;
         if (state.stage === 'hex_drop') {
           for (const tile of hexTiles) {
             if (tile.fallen) continue;
             if (Math.hypot(p.x - tile.x, p.z - tile.z) <= HEX_TILE_RADIUS + 0.14) {
               onSolid = true;
-              if (p.y <= 0.18 && p.y >= -0.45 && p.vy <= 0) {
+              if (prevY >= -0.35 && p.y <= 0.18 && p.vy <= 0) {
                 tile.cracking = true;
               }
               break;
@@ -422,7 +431,7 @@ export function createKnockoutArenaDefinition(
           onSolid = Math.hypot(p.x, p.z) <= arenaRadius + 0.16;
         }
 
-        if (onSolid && p.y <= 0 && p.y >= -0.65 && p.vy <= 0) {
+        if (onSolid && p.vy <= 0 && prevY >= -0.35 && p.y <= 0.05) {
           p.y = 0;
           p.vy = 0;
           p.grounded = true;
@@ -439,12 +448,13 @@ export function createKnockoutArenaDefinition(
             const perpX = -sz;
             const perpZ = sx;
             const distToBar = p.x * perpX + p.z * perpZ;
-            if (Math.abs(distToBar) < 0.56) {
+            if (Math.abs(distToBar) < 0.56 && p.sweeperCooldownMs === 0) {
               const sign = distToBar >= 0 ? 1 : -1;
               p.vx += perpX * sign * 11.5;
               p.vz += perpZ * sign * 11.5;
               p.vy = Math.max(p.vy, 3.8);
               p.grounded = false;
+              p.sweeperCooldownMs = 450;
             }
           }
         }
@@ -473,19 +483,25 @@ export function createKnockoutArenaDefinition(
 
             let push = 3.2;
             if (a.dashActiveMs > 0) {
-              b.vx += nx * 9.5;
-              b.vz += nz * 9.5;
-              b.vy = Math.max(b.vy, 3.2);
-              a.bumps += 1;
-              a.score += 15;
+              if (a.bumpCooldownMs === 0) {
+                b.vx += nx * 9.5;
+                b.vz += nz * 9.5;
+                b.vy = Math.max(b.vy, 3.2);
+                a.bumps += 1;
+                a.score += 15;
+                a.bumpCooldownMs = 450;
+              }
               push = 0.5;
             }
             if (b.dashActiveMs > 0) {
-              a.vx -= nx * 9.5;
-              a.vz -= nz * 9.5;
-              a.vy = Math.max(a.vy, 3.2);
-              b.bumps += 1;
-              b.score += 15;
+              if (b.bumpCooldownMs === 0) {
+                a.vx -= nx * 9.5;
+                a.vz -= nz * 9.5;
+                a.vy = Math.max(a.vy, 3.2);
+                b.bumps += 1;
+                b.score += 15;
+                b.bumpCooldownMs = 450;
+              }
               push = 0.5;
             }
             a.vx -= nx * push;
@@ -537,7 +553,9 @@ export function createKnockoutArenaDefinition(
         arenaRadius: state.arenaRadius,
         sweeperAngle: state.sweeperAngle,
         hexTiles: state.hexTiles,
-        players: state.players.map(({ botDifficulty: _b, input: _i, ...rest }) => rest),
+        players: state.players.map(
+          ({ botDifficulty: _b, input: _i, sweeperCooldownMs: _sw, bumpCooldownMs: _bm, ...rest }) => rest,
+        ),
         myPlayerId: owner ? owner.playerId : null,
         stageWinnerName: state.stageWinnerName,
         outcome: computeOutcome(state),

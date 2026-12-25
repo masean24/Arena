@@ -18,11 +18,12 @@ Arsitektur **ArenaVerse** dirancang khusus agar dapat diluncurkan **100% gratis 
 ## 1. Setup Supabase (`ap-southeast-1` Singapore)
 
 1. Buat project baru di [supabase.com](https://supabase.com), pilih region **Southeast Asia (Singapore / `ap-southeast-1`)**.
-2. Buka **SQL Editor** lalu jalankan seluruh isi file migrasi:
+2. Buka **SQL Editor** lalu jalankan seluruh isi file migrasi secara berurutan:
    - [`packages/db/supabase/migrations/0001_initial_schema.sql`](./packages/db/supabase/migrations/0001_initial_schema.sql)
+   - [`packages/db/supabase/migrations/0002_security_and_invites.sql`](./packages/db/supabase/migrations/0002_security_and_invites.sql)
    - (Opsional) [`packages/db/supabase/seed.sql`](./packages/db/supabase/seed.sql) (item kosmetik non-aktif untuk kesiapan masa depan).
 3. Verifikasi tabel aktif dengan **Row Level Security (RLS)** di tab *Table Editor*:
-   - `profiles`, `game_ratings`, `matches`, `match_participants`, `friendships`, `cosmetic_items`, `user_inventory`.
+   - `profiles`, `game_ratings`, `matches`, `match_participants`, `friendships`, `room_invites`, `cosmetic_items`, `user_inventory`.
 4. Di **Authentication → URL Configuration**:
    - **Site URL**: `https://<domain-web-kamu>.vercel.app`
    - **Redirect URLs**: tambahkan `https://<domain-web-kamu>.vercel.app/**` dan `http://localhost:3000/**`.
@@ -83,9 +84,8 @@ curl https://arenaverse-realtime.<subdomain>.workers.dev/api/health
 ## 3. Deploy Frontend (`apps/web` → Vercel Hobby)
 
 1. Push repositori ini ke GitHub.
-2. Buka [vercel.com](https://vercel.com) → **Add New Project** → pilih repo `arenaverse`.
-3. Vercel otomatis membaca `vercel.json` di root monorepo (`pnpm --filter @arenaverse/web build`).
-   - Pastikan **Root Directory** tetap `/` (root monorepo) agar workspace `@arenaverse/*` ikut ter-install.
+2. Buka [vercel.com](https://vercel.com) → **Add New Project** → pilih repo `Arena`.
+3. **PENTING (Monorepo Next.js):** Set **Root Directory** ke `apps/web` (Vercel otomatis mendeteksi `pnpm-workspace.yaml` di parent root dan menggunakan `apps/web/vercel.json`!).
 4. Tambahkan Environment Variables di Vercel:
    - `NEXT_PUBLIC_REALTIME_URL=https://arenaverse-realtime.<subdomain>.workers.dev`
    - `NEXT_PUBLIC_APP_URL=https://<domain-web-kamu>.vercel.app`

@@ -34,6 +34,7 @@ export interface BlitzState {
   players: BlitzPlayerRecord[];
   botNextActAt: Record<string, number>;
   startedAt: number;
+  roundStartedAt: number;
 }
 
 export interface BlitzPublicPlayer {
@@ -56,6 +57,7 @@ export interface BlitzPlayerView {
   remainingMs: number;
   countdownMs: number;
   roundDurationMs: number;
+  roundStartedAt?: number;
   players: BlitzPublicPlayer[];
   /**
    * Projected strictly for the owning playerId. Always null for spectators & other players.
@@ -74,6 +76,11 @@ export type BlitzAction = {
 const TOTAL_ROUND_MS = 20_000;
 const COUNTDOWN_MS = 3_000;
 const PAD_COUNT = 6;
+const MIN_BOT_REACTION_MS: Record<BotDifficulty, number> = {
+  easy: 650,
+  medium: 420,
+  hard: 260,
+};
 
 function pickNextTarget(state: BlitzState, avoidPad: number): { padIndex: number; color: BlitzColor; nextCounter: number } {
   const rng = createMulberry32((state.seed ^ (state.rngCounter * 2654435761)) >>> 0);
@@ -166,6 +173,7 @@ export const warmupBlitzGame: GameDefinition<BlitzState, BlitzPlayerView, BlitzA
       players: records,
       botNextActAt,
       startedAt: nowMs,
+      roundStartedAt: nowMs + COUNTDOWN_MS,
     };
   },
 
@@ -251,6 +259,7 @@ export const warmupBlitzGame: GameDefinition<BlitzState, BlitzPlayerView, BlitzA
       padColor: next.color,
       rngCounter: next.nextCounter,
       botNextActAt: nextBotSchedule,
+      roundStartedAt: nowMs,
     };
   },
 
@@ -272,6 +281,7 @@ export const warmupBlitzGame: GameDefinition<BlitzState, BlitzPlayerView, BlitzA
           phase: 'active',
           countdownMs: 0,
           botNextActAt: nextBotSchedule,
+          roundStartedAt: nowMs,
         };
       }
       return { ...state, countdownMs: nextCountdown };
@@ -302,6 +312,7 @@ export const warmupBlitzGame: GameDefinition<BlitzState, BlitzPlayerView, BlitzA
       remainingMs: state.remainingMs,
       countdownMs: state.countdownMs,
       roundDurationMs: state.roundDurationMs,
+      roundStartedAt: state.roundStartedAt,
       players: state.players.map((p) => ({
         playerId: p.playerId,
         nickname: p.nickname,
@@ -324,8 +335,12 @@ export const warmupBlitzGame: GameDefinition<BlitzState, BlitzPlayerView, BlitzA
     _botId: string,
     difficulty: BotDifficulty,
     rng: () => number,
+    nowMs: number,
   ): BlitzAction | null {
     if (view.phase !== 'active') return null;
+    if (nowMs - (view.roundStartedAt ?? 0) < MIN_BOT_REACTION_MS[difficulty]) {
+      return null;
+    }
     const missChance = difficulty === 'easy' ? 0.22 : difficulty === 'medium' ? 0.08 : 0.02;
     const willMiss = rng() < missChance;
     const padIndex = willMiss ? (view.activePadIndex + 1 + Math.floor(rng() * (PAD_COUNT - 1))) % PAD_COUNT : view.activePadIndex;

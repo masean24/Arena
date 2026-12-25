@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMulberry32 } from '@arenaverse/game-sdk';
 import { WORD_BANK, findWordById, getWordText, levenshtein } from './word-bank';
-import { drawGuessGame } from './bot';
+import { drawGuessGame, matchesMaskedHint } from './bot';
 
 describe('@arenaverse/game-draw-guess', () => {
   it('provides 36+ bilingual words with normalized valid vector strokes', () => {
@@ -60,6 +60,31 @@ describe('@arenaverse/game-draw-guess', () => {
     expect(state.phase).toBe('turn_reveal');
     expect(state.players[1].score).toBeGreaterThan(150);
     expect(state.players[0].score).toBe(65);
+  });
+
+  it('matches multi-word and hyphenated masked hints accurately and sets fair totalTurns', () => {
+    expect(matchesMaskedHint('Es Krim', '_ _   _ _ _ _')).toBe(true);
+    expect(matchesMaskedHint('Es Krim', 'E _   _ R _ _')).toBe(true);
+    expect(matchesMaskedHint('Es Krim', 'A _   _ R _ _')).toBe(false);
+    expect(matchesMaskedHint('Ice Cream', '_ _ _   _ _ _ _ _')).toBe(true);
+    expect(matchesMaskedHint('Ice Cream', '_ _ _   C _ _ _ M')).toBe(true);
+    expect(matchesMaskedHint('Ice Cream', '_ _   _ _ _ _')).toBe(false);
+    expect(matchesMaskedHint('Kupu-kupu', '_ _ _ _ - _ _ _ _')).toBe(true);
+    expect(matchesMaskedHint('Kupu-kupu', 'K _ _ _ - _ _ _ _')).toBe(true);
+
+    const fivePlayers = Array.from({ length: 5 }, (_, i) => ({
+      playerId: `p${i}`,
+      nickname: `P${i}`,
+      avatarConfig: '{}',
+      isBot: false,
+      seatIndex: i,
+    }));
+    const s5 = drawGuessGame.createInitialState(fivePlayers, { seed: 1, locale: 'en', mode: 'party' }, 1000);
+    expect(s5.totalTurns).toBe(5);
+    const sameRef = drawGuessGame.tick!(s5, 200, 1200);
+    expect(sameRef).toBe(s5);
+    const nextSec = drawGuessGame.tick!(s5, 200, 2100);
+    expect(nextSec).not.toBe(s5);
   });
 
   it('draws vector strokes with Bot Drawer and submits legal guesses with Bot Guesser', () => {

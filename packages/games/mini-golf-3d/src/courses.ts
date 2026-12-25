@@ -87,7 +87,7 @@ export const GOLF_COURSES: readonly GolfHoleDef[] = [
     bumpers: [{ x: -4.2, z: -3.2, radius: 0.52, boost: 1.2 }],
     boostPads: [],
     waterZones: [],
-    botWaypoint: [-4.1, -3.8],
+    botWaypoint: [-3.1, -4.6],
   },
   {
     index: 2,

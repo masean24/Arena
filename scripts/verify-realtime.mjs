@@ -171,6 +171,8 @@ async function run() {
   console.log('   OK: Stand-in Bot activated on drop, reconnect reclaimed Bob seat');
 
   console.log('10) Switching to color-clash & verifying strict hidden-hand isolation...');
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
   wsA.send({ type: 'SWITCH_GAME', gameId: 'color-clash' });
   await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'color-clash');
   wsA.send({ type: 'START_MATCH' });
@@ -192,6 +194,8 @@ async function run() {
   console.log('   OK: Color Clash hidden hands strictly isolated across players & spectators');
 
   console.log('11) Switching to draw-guess & verifying strict hidden-word isolation...');
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
   wsA.send({ type: 'SWITCH_GAME', gameId: 'draw-guess' });
   await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'draw-guess');
   wsA.send({ type: 'START_MATCH' });
@@ -214,6 +218,8 @@ async function run() {
 
   console.log('12) Starting ludo-classic, mini-golf-3d & knockout-arena-3d live matches...');
   for (const gid of ['ludo-classic', 'mini-golf-3d', 'knockout-arena-3d']) {
+    wsA.send({ type: 'STOP_MATCH' });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
     wsA.send({ type: 'SWITCH_GAME', gameId: gid });
     await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === gid);
     wsA.send({ type: 'START_MATCH' });
@@ -267,10 +273,14 @@ async function run() {
     const botErr = await rWs1.waitFor((m) => m.type === 'ERROR' && m.code === 'RANKED_NO_BOTS');
     assert(botErr.code === 'RANKED_NO_BOTS', 'ADD_BOT must fail in Ranked mode');
 
-    // Verify SWITCH_GAME to non-ranked game rejected
+    // Verify SWITCH_GAME, STOP_MATCH, and REMOVE_MEMBER locked in Ranked mode
     rWs1.send({ type: 'SWITCH_GAME', gameId: 'draw-guess' });
-    const switchErr = await rWs1.waitFor((m) => m.type === 'ERROR' && m.code === 'RANKED_GAME_NOT_ALLOWED');
-    assert(switchErr.code === 'RANKED_GAME_NOT_ALLOWED', 'Non-ranked game switch must fail in Ranked mode');
+    const switchErr = await rWs1.waitFor((m) => m.type === 'ERROR' && (m.code === 'RANKED_GAME_NOT_ALLOWED' || m.code === 'RANKED_ACTION_LOCKED'));
+    assert(Boolean(switchErr.code), 'Game switch must fail in Ranked mode');
+
+    rWs1.send({ type: 'STOP_MATCH' });
+    const stopErr = await rWs1.waitFor((m) => m.type === 'ERROR' && m.code === 'RANKED_ACTION_LOCKED');
+    assert(stopErr.code === 'RANKED_ACTION_LOCKED', 'STOP_MATCH must fail in Ranked mode');
 
     // Verify Guest cannot connect WS into Ranked room
     let guestBlocked = false;

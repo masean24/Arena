@@ -85,4 +85,29 @@ describe('@arenaverse/game-knockout-arena-3d', () => {
     expect(a1?.type).toBe('INPUT');
     expect(Math.hypot(a1!.moveX, a1!.moveZ)).toBeLessThanOrEqual(1.01);
   });
+
+  it('prevents high-speed downward landing from tunneling through intact ground', () => {
+    let state = knockoutArena3dGame.createInitialState(
+      [
+        { playerId: 'p1', nickname: 'Alice', avatarConfig: '{}', isBot: false, seatIndex: 0 },
+        { playerId: 'p2', nickname: 'Bob', avatarConfig: '{}', isBot: false, seatIndex: 1 },
+      ],
+      { seed: 40, locale: 'en', mode: 'party' },
+      0,
+    );
+    state = advance(state, 3100);
+
+    // High-speed fall from y = 0.6 with vy = -30 over 50ms would pass to y = -0.9 without prevY check
+    state.players[0].x = 0;
+    state.players[0].z = 0;
+    state.players[0].y = 0.6;
+    state.players[0].vy = -30;
+    state.players[0].grounded = false;
+
+    state = knockoutArena3dGame.tick!(state, 50, 3200);
+    expect(state.players[0].y).toBe(0);
+    expect(state.players[0].vy).toBe(0);
+    expect(state.players[0].grounded).toBe(true);
+    expect(state.players[0].alive).toBe(true);
+  });
 });

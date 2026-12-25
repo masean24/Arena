@@ -32,6 +32,11 @@ const RECONNECT_GRACE_MS = 45_000;
 const CHAT_LIMIT_COUNT = 5;
 const CHAT_WINDOW_MS = 5_000;
 const MAX_CHAT_HISTORY = 60;
+const STATE_SAVE_INTERVAL_MS = 5_000;
+const LOBBY_HEARTBEAT_INTERVAL_MS = 90_000;
+const RANKED_READY_COUNTDOWN_MS = 3_000;
+const RANKED_DEFAULT_COUNTDOWN_MS = 10_000;
+const HIGH_FREQ_GAMES = new Set(['knockout-arena-3d', 'mini-golf-3d', 'draw-guess']);
 
 interface SocketAttachment {
   playerId: string;
@@ -66,6 +71,11 @@ interface PersistedRoomState {
   botNextActAt: Record<string, number>;
   matchSeed: number;
   rotationOffset: number;
+  departedMidMatchIds: string[];
+  abandonedRankedIds: string[];
+  matchStartedAt: number | null;
+  matchPlayerMeta: Record<string, { nickname: string; avatarConfig: string }>;
+  rankedCountdownEndsAt: number | null;
 }
 
 function generateSecretToken(): string {
@@ -92,6 +102,8 @@ export class PartyRoomDO extends DurableObject<Env> {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private chatTimestamps = new Map<string, number[]>();
   private lastTickAt = 0;
+  private lastSavedAt = 0;
+  private lastLobbySyncAt = 0;
 
   private ensureSchema(): void {
     if (this.initialized) return;
@@ -109,7 +121,19 @@ export class PartyRoomDO extends DurableObject<Env> {
     if (this.state) return this.state;
     const rows = this.ctx.storage.sql.exec(`SELECT value FROM room_kv WHERE key = 'state'`).toArray();
     if (rows.length === 0) return null;
-    this.state = JSON.parse(String(rows[0].value)) as PersistedRoomState;
+    const loaded = JSON.parse(String(rows[0].value)) as Partial<PersistedRoomState>;
+    this.state = {
+      ...(loaded as PersistedRoomState),
+      departedMidMatchIds: Array.isArray(loaded.departedMidMatchIds) ? loaded.departedMidMatchIds : [],
+      abandonedRankedIds: Array.isArray(loaded.abandonedRankedIds) ? loaded.abandonedRankedIds : [],
+      matchStartedAt: typeof loaded.matchStartedAt === 'number' ? loaded.matchStartedAt : null,
+      matchPlayerMeta:
+        loaded.matchPlayerMeta && typeof loaded.matchPlayerMeta === 'object'
+          ? loaded.matchPlayerMeta
+          : {},
+      rankedCountdownEndsAt:
+        typeof loaded.rankedCountdownEndsAt === 'number' ? loaded.rankedCountdownEndsAt : null,
+    };
     return this.state;
   }
 
@@ -121,6 +145,7 @@ export class PartyRoomDO extends DurableObject<Env> {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       JSON.stringify(this.state),
     );
+    this.lastSavedAt = Date.now();
   }
 
   private getMaxPlayers(state: PersistedRoomState): number {
@@ -143,6 +168,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       spectators: state.spectators,
       chat: state.chat.slice(-MAX_CHAT_HISTORY),
       lastOutcome: state.lastOutcome,
+      rankedCountdownEndsAt: state.rankedCountdownEndsAt ?? null,
     };
   }
 
@@ -167,8 +193,9 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
   }
 
-  private findSocketByPlayerId(playerId: string): WebSocket | null {
+  private findSocketByPlayerId(playerId: string, excludeWs?: WebSocket): WebSocket | null {
     for (const ws of this.ctx.getWebSockets()) {
+      if (excludeWs && ws === excludeWs) continue;
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (att?.playerId === playerId) return ws;
     }
@@ -218,6 +245,18 @@ export class PartyRoomDO extends DurableObject<Env> {
     this.broadcast({ type: 'CHAT_MESSAGE', message });
   }
 
+  private checkChatRateLimit(playerId: string, nowMs: number): boolean {
+    const history = (this.chatTimestamps.get(playerId) ?? []).filter(
+      (t) => nowMs - t < CHAT_WINDOW_MS,
+    );
+    if (history.length >= CHAT_LIMIT_COUNT) {
+      return false;
+    }
+    history.push(nowMs);
+    this.chatTimestamps.set(playerId, history);
+    return true;
+  }
+
   private async syncLobbyRegistry(): Promise<void> {
     const state = this.loadState();
     if (!state) return;
@@ -228,6 +267,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       state.players.filter((p) => !p.isBot).length + state.spectators.length;
     if (humanCount === 0 && Object.keys(state.disconnects).length === 0) {
       await stub.fetch(`https://internal/room/${state.code}`, { method: 'DELETE' });
+      this.lastLobbySyncAt = Date.now();
       return;
     }
 
@@ -252,16 +292,21 @@ export class PartyRoomDO extends DurableObject<Env> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(summary),
     });
+    this.lastLobbySyncAt = Date.now();
   }
 
   private reassignHostIfNeeded(state: PersistedRoomState): void {
-    const activeHost = state.players.find((p) => p.playerId === state.hostPlayerId && !p.isBot);
+    const inactiveIds = new Set([...state.departedMidMatchIds, ...state.abandonedRankedIds]);
+    const activeHost = state.players.find(
+      (p) => p.playerId === state.hostPlayerId && !p.isBot && !inactiveIds.has(p.playerId),
+    );
     if (activeHost) {
       state.players = state.players.map((p) => ({ ...p, isHost: p.playerId === activeHost.playerId }));
       return;
     }
     const nextHuman =
-      state.players.find((p) => !p.isBot && p.connectionStatus === 'online') ??
+      state.players.find((p) => !p.isBot && !inactiveIds.has(p.playerId) && p.connectionStatus === 'online') ??
+      state.players.find((p) => !p.isBot && !inactiveIds.has(p.playerId)) ??
       state.players.find((p) => !p.isBot);
     if (nextHuman) {
       state.hostPlayerId = nextHuman.playerId;
@@ -269,7 +314,8 @@ export class PartyRoomDO extends DurableObject<Env> {
       this.pushSystemChat(`${nextHuman.nickname} is now the Host`);
       return;
     }
-    if (state.spectators.length > 0) {
+    // Never promote a spectator into player seats mid-match
+    if (state.status !== 'playing' && state.spectators.length > 0) {
       const promoted = state.spectators.shift()!;
       state.hostPlayerId = promoted.playerId;
       state.players.push({
@@ -383,11 +429,49 @@ export class PartyRoomDO extends DurableObject<Env> {
     this.reindexSeats(state);
   }
 
-  private async scheduleDisconnectAlarm(state: PersistedRoomState): Promise<void> {
-    const entries = Object.values(state.disconnects);
-    if (entries.length === 0) return;
-    const earliest = Math.min(...entries.map((e) => e.deadlineMs));
-    await this.ctx.storage.setAlarm(Math.max(Date.now() + 500, earliest));
+  private async scheduleNextAlarm(state: PersistedRoomState): Promise<void> {
+    const candidates: number[] = Object.values(state.disconnects).map((e) => e.deadlineMs);
+    if (
+      state.mode === 'ranked' &&
+      state.status === 'waiting' &&
+      typeof state.rankedCountdownEndsAt === 'number'
+    ) {
+      candidates.push(state.rankedCountdownEndsAt);
+    }
+    if (candidates.length === 0) return;
+    const earliest = Math.min(...candidates);
+    await this.ctx.storage.setAlarm(Math.max(Date.now() + 250, earliest));
+  }
+
+  private async updateRankedCountdown(state: PersistedRoomState): Promise<void> {
+    if (state.mode !== 'ranked' || state.status !== 'waiting') {
+      state.rankedCountdownEndsAt = null;
+      return;
+    }
+    const def = getRegisteredGame(state.gameId);
+    if (!def) {
+      state.rankedCountdownEndsAt = null;
+      return;
+    }
+    const minRequired = Math.max(2, def.minPlayers);
+    const onlineHumans = state.players.filter(
+      (p) => !p.isBot && p.connectionStatus === 'online',
+    );
+    if (onlineHumans.length < minRequired) {
+      state.rankedCountdownEndsAt = null;
+      return;
+    }
+    const nowMs = Date.now();
+    const allReady = onlineHumans.every((p) => p.ready);
+    if (allReady) {
+      state.rankedCountdownEndsAt = Math.min(
+        state.rankedCountdownEndsAt ?? Infinity,
+        nowMs + RANKED_READY_COUNTDOWN_MS,
+      );
+    } else if (!state.rankedCountdownEndsAt) {
+      state.rankedCountdownEndsAt = nowMs + RANKED_DEFAULT_COUNTDOWN_MS;
+    }
+    await this.scheduleNextAlarm(state);
   }
 
   private stopTickLoop(): void {
@@ -406,10 +490,150 @@ export class PartyRoomDO extends DurableObject<Env> {
     }, intervalMs);
   }
 
+  private ensureTickLoopRunning(state: PersistedRoomState): void {
+    if (state.status !== 'playing' || !state.gameState || this.tickTimer !== null) return;
+    const def = getRegisteredGame(state.gameId);
+    if (!def) return;
+    this.startTickLoop(def.tickRateHz ?? 4);
+  }
+
+  private resetMatchToWaiting(state: PersistedRoomState): void {
+    this.stopTickLoop();
+    state.status = 'waiting';
+    state.gameState = null;
+    state.botNextActAt = {};
+    state.matchStartedAt = null;
+    state.matchPlayerMeta = {};
+    state.rankedCountdownEndsAt = null;
+    if (state.departedMidMatchIds.length > 0) {
+      const departed = new Set(state.departedMidMatchIds);
+      state.players = state.players.filter((p) => !departed.has(p.playerId));
+      state.departedMidMatchIds = [];
+    }
+    if (state.abandonedRankedIds.length > 0) {
+      const abandoned = new Set(state.abandonedRankedIds);
+      state.players = state.players.filter((p) => !abandoned.has(p.playerId));
+      state.abandonedRankedIds = [];
+    }
+    this.reindexSeats(state);
+    this.reassignHostIfNeeded(state);
+  }
+
+  private async startMatchInternal(state: PersistedRoomState): Promise<boolean> {
+    if (state.status === 'playing') return false;
+    const def = getRegisteredGame(state.gameId);
+    if (!def) return false;
+    if (state.mode === 'ranked' && state.players.some((p) => p.isBot)) return false;
+
+    const minRequired = state.mode === 'ranked' ? Math.max(2, def.minPlayers) : def.minPlayers;
+    if (state.players.length < minRequired) return false;
+
+    const nowMs = Date.now();
+    const seedBytes = new Uint32Array(1);
+    crypto.getRandomValues(seedBytes);
+    const seed = seedBytes[0];
+    const matchPlayerMeta: Record<string, { nickname: string; avatarConfig: string }> = {};
+    for (const p of state.players) {
+      matchPlayerMeta[p.playerId] = { nickname: p.nickname, avatarConfig: p.avatarConfig };
+    }
+
+    state.status = 'playing';
+    state.lastOutcome = null;
+    state.matchSeed = seed;
+    state.botNextActAt = {};
+    state.departedMidMatchIds = [];
+    state.abandonedRankedIds = [];
+    state.matchStartedAt = nowMs;
+    state.matchPlayerMeta = matchPlayerMeta;
+    state.rankedCountdownEndsAt = null;
+    state.gameState = def.createInitialState(
+      state.players.map((p) => ({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        avatarConfig: p.avatarConfig,
+        isBot: p.isBot,
+        botDifficulty: p.botDifficulty,
+        seatIndex: p.seatIndex,
+      })),
+      {
+        seed,
+        locale: state.locale,
+        mode: state.mode ?? (state.visibility === 'public' ? 'public' : 'party'),
+        houseRules: state.houseRules ?? {},
+      },
+      nowMs,
+    );
+    this.saveState();
+    this.broadcastRoomState();
+    this.broadcastGameViews();
+    this.startTickLoop(def.tickRateHz ?? 4);
+    await this.syncLobbyRegistry();
+    return true;
+  }
+
+  private applyRankedAbandonmentOrder(
+    outcome: GameOutcome,
+    abandonedIds: string[],
+  ): GameOutcome {
+    if (abandonedIds.length === 0) return outcome;
+    const abandonedSet = new Set(abandonedIds);
+    const sorted = [...outcome.rankings].sort((a, b) => {
+      const aAb = abandonedSet.has(a.playerId) ? 1 : 0;
+      const bAb = abandonedSet.has(b.playerId) ? 1 : 0;
+      if (aAb !== bAb) return aAb - bAb;
+      if (aAb === 1 && abandonedIds.indexOf(a.playerId) !== abandonedIds.indexOf(b.playerId)) {
+        return abandonedIds.indexOf(b.playerId) - abandonedIds.indexOf(a.playerId);
+      }
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return b.score - a.score;
+    });
+    return {
+      ...outcome,
+      rankings: sorted.map((r, idx) => ({
+        ...r,
+        rank: idx + 1,
+      })),
+      matchSummary: {
+        ...outcome.matchSummary,
+        abandonedPlayerIds: [...abandonedIds],
+      },
+    };
+  }
+
+  private buildRankedForfeitOutcome(state: PersistedRoomState): GameOutcome {
+    const abandonedSet = new Set(state.abandonedRankedIds);
+    const sorted = [...state.players].sort((a, b) => {
+      const aAb = abandonedSet.has(a.playerId) ? 1 : 0;
+      const bAb = abandonedSet.has(b.playerId) ? 1 : 0;
+      if (aAb !== bAb) return aAb - bAb;
+      if (aAb === 1) {
+        return (
+          state.abandonedRankedIds.indexOf(b.playerId) -
+          state.abandonedRankedIds.indexOf(a.playerId)
+        );
+      }
+      return a.seatIndex - b.seatIndex;
+    });
+    return {
+      rankings: sorted.map((p, idx) => ({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        rank: idx + 1,
+        score: 0,
+        isBot: p.isBot,
+      })),
+      matchSummary: {
+        endedByForfeit: true,
+        abandonedPlayerIds: [...state.abandonedRankedIds],
+      },
+    };
+  }
+
   private async persistRankedOutcome(
     state: PersistedRoomState,
-    outcome: GameOutcome,
+    rawOutcome: GameOutcome,
   ): Promise<MmrDeltaResult[]> {
+    const outcome = this.applyRankedAbandonmentOrder(rawOutcome, state.abandonedRankedIds);
     const seasonId = CURRENT_SEASON_ID;
     const playerIds = outcome.rankings.map((r) => r.playerId);
     const id = this.env.LOBBY_REGISTRY.idFromName(`lobby:${state.region}`);
@@ -421,13 +645,14 @@ export class PartyRoomDO extends DurableObject<Env> {
     > = {};
 
     const hasSupabase = Boolean(this.env.SUPABASE_URL && this.env.SUPABASE_SERVICE_ROLE_KEY);
+    let supabaseLookupOk = false;
     if (hasSupabase) {
       try {
         const base = this.env.SUPABASE_URL!.replace(/\/$/, '');
         const key = this.env.SUPABASE_SERVICE_ROLE_KEY!;
-        const inList = playerIds.map((pid) => `"${pid.replace(/"/g, '')}"`).join(',');
+        const inList = playerIds.map((pid) => encodeURIComponent(pid)).join(',');
         const res = await fetch(
-          `${base}/rest/v1/game_ratings?select=user_id,mmr,wins,losses,games_played,peak_mmr&game_id=eq.${encodeURIComponent(state.gameId)}&season_id=eq.${encodeURIComponent(seasonId)}&user_id=in.(${encodeURIComponent(inList)})`,
+          `${base}/rest/v1/game_ratings?select=user_id,mmr,wins,losses,games_played,peak_mmr&game_id=eq.${encodeURIComponent(state.gameId)}&season_id=eq.${encodeURIComponent(seasonId)}&user_id=in.(${inList})`,
           {
             headers: { apikey: key, Authorization: `Bearer ${key}` },
           },
@@ -450,9 +675,12 @@ export class PartyRoomDO extends DurableObject<Env> {
               peakMmr: Number(row.peak_mmr),
             };
           }
+          supabaseLookupOk = true;
+        } else {
+          console.error('Supabase game_ratings lookup failed', res.status);
         }
-      } catch {
-        // Fall back to edge SQLite lookup below
+      } catch (err) {
+        console.error('Supabase game_ratings lookup error', err);
       }
     }
 
@@ -491,11 +719,12 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     const updates = deltas.map((d) => {
       const player = state.players.find((p) => p.playerId === d.playerId);
+      const meta = state.matchPlayerMeta?.[d.playerId];
       const ranking = outcome.rankings.find((r) => r.playerId === d.playerId);
       return {
         userId: d.playerId,
-        nickname: player?.nickname ?? ranking?.nickname ?? 'Player',
-        avatarConfig: player?.avatarConfig ?? '{}',
+        nickname: player?.nickname ?? meta?.nickname ?? ranking?.nickname ?? 'Player',
+        avatarConfig: player?.avatarConfig ?? meta?.avatarConfig ?? '{}',
         mmrAfter: d.mmrAfter,
         won: d.won,
       };
@@ -528,15 +757,18 @@ export class PartyRoomDO extends DurableObject<Env> {
             game_id: state.gameId,
             mode: 'ranked',
             season_id: seasonId,
+            started_at: new Date(state.matchStartedAt ?? Date.now()).toISOString(),
             ended_at: new Date().toISOString(),
             summary: { ...outcome.matchSummary, ranked: true, mmrChanges: deltas },
           }),
         });
-        if (matchRes.ok) {
+        if (!matchRes.ok) {
+          console.error('Supabase matches insert failed', matchRes.status);
+        } else {
           const inserted = (await matchRes.json()) as Array<{ id: number }>;
           const matchId = inserted[0]?.id;
           if (matchId) {
-            await fetch(`${base}/rest/v1/match_participants`, {
+            const partRes = await fetch(`${base}/rest/v1/match_participants`, {
               method: 'POST',
               headers,
               body: JSON.stringify(
@@ -555,48 +787,70 @@ export class PartyRoomDO extends DurableObject<Env> {
                 }),
               ),
             });
+            if (!partRes.ok) {
+              console.error('Supabase match_participants insert failed', partRes.status);
+            }
           }
         }
 
-        const upsertRows = deltas.map((d) => {
-          const prev = ratingMap[d.playerId] ?? {
-            mmr: DEFAULT_MMR,
-            gamesPlayed: 0,
-            wins: 0,
-            losses: 0,
-            peakMmr: DEFAULT_MMR,
-          };
-          return {
-            user_id: d.playerId,
-            game_id: state.gameId,
-            season_id: seasonId,
-            mmr: d.mmrAfter,
-            wins: prev.wins + (d.won ? 1 : 0),
-            losses: prev.losses + (d.won ? 0 : 1),
-            games_played: prev.gamesPlayed + 1,
-            peak_mmr: Math.max(prev.peakMmr, d.mmrAfter),
-            updated_at: new Date().toISOString(),
-          };
-        });
-        await fetch(`${base}/rest/v1/game_ratings?on_conflict=user_id,game_id,season_id`, {
-          method: 'POST',
-          headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify(upsertRows),
-        });
-      } catch {
-        // Keep edge ratings update even if Supabase REST is temporarily unreachable
+        // Only upsert Supabase ratings when read succeeded so we never clobber real stats to 0
+        if (supabaseLookupOk) {
+          const upsertRows = deltas.map((d) => {
+            const prev = ratingMap[d.playerId] ?? {
+              mmr: DEFAULT_MMR,
+              gamesPlayed: 0,
+              wins: 0,
+              losses: 0,
+              peakMmr: DEFAULT_MMR,
+            };
+            return {
+              user_id: d.playerId,
+              game_id: state.gameId,
+              season_id: seasonId,
+              mmr: d.mmrAfter,
+              wins: prev.wins + (d.won ? 1 : 0),
+              losses: prev.losses + (d.won ? 0 : 1),
+              games_played: prev.gamesPlayed + 1,
+              peak_mmr: Math.max(prev.peakMmr, d.mmrAfter),
+              updated_at: new Date().toISOString(),
+            };
+          });
+          const upsertRes = await fetch(
+            `${base}/rest/v1/game_ratings?on_conflict=user_id,game_id,season_id`,
+            {
+              method: 'POST',
+              headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
+              body: JSON.stringify(upsertRows),
+            },
+          );
+          if (!upsertRes.ok) {
+            console.error('Supabase game_ratings upsert failed', upsertRes.status);
+          }
+        }
+      } catch (err) {
+        console.error('Supabase ranked persistence error', err);
       }
     }
 
     return deltas;
   }
 
-  private async finishMatchIfEnded(state: PersistedRoomState): Promise<boolean> {
+  private async finishMatchIfEnded(
+    state: PersistedRoomState,
+    forceRankedForfeit = false,
+  ): Promise<boolean> {
     if (!state.gameState) return false;
     const def = getRegisteredGame(state.gameId);
     if (!def) return false;
-    const outcome = def.getOutcome(state.gameState);
+    let outcome = def.getOutcome(state.gameState);
+    if (!outcome && forceRankedForfeit && state.mode === 'ranked') {
+      outcome = this.buildRankedForfeitOutcome(state);
+    }
     if (!outcome) return false;
+
+    if (state.mode === 'ranked') {
+      outcome = this.applyRankedAbandonmentOrder(outcome, state.abandonedRankedIds);
+    }
 
     this.stopTickLoop();
     let finalOutcome: GameOutcome = outcome;
@@ -622,10 +876,8 @@ export class PartyRoomDO extends DurableObject<Env> {
       }
     }
 
-    state.status = 'waiting';
     state.lastOutcome = finalOutcome;
-    state.gameState = null;
-    state.botNextActAt = {};
+    this.resetMatchToWaiting(state);
     this.rotateSpectatorsAfterMatch(state);
     this.saveState();
     this.broadcast({
@@ -684,8 +936,15 @@ export class PartyRoomDO extends DurableObject<Env> {
       return;
     }
 
+    if (nowMs - this.lastLobbySyncAt >= LOBBY_HEARTBEAT_INTERVAL_MS) {
+      this.lastLobbySyncAt = nowMs;
+      void this.syncLobbyRegistry().catch(() => undefined);
+    }
+
     if (gState !== prevState) {
-      this.saveState();
+      if (nowMs - this.lastSavedAt >= STATE_SAVE_INTERVAL_MS) {
+        this.saveState();
+      }
       this.broadcastGameViews();
     }
   }
@@ -702,25 +961,96 @@ export class PartyRoomDO extends DurableObject<Env> {
         delete state.reconnectTokens[pid];
         const pIdx = state.players.findIndex((p) => p.playerId === pid);
         if (pIdx >= 0) {
-          const [removed] = state.players.splice(pIdx, 1);
-          this.pushSystemChat(`${removed.nickname} disconnected (timeout)`);
+          if (state.status === 'playing') {
+            state.players[pIdx].connectionStatus = 'reconnecting';
+            state.players[pIdx].inVoice = false;
+            if (state.mode === 'ranked') {
+              state.players[pIdx].standInActive = false;
+              if (!state.abandonedRankedIds.includes(pid)) {
+                state.abandonedRankedIds.push(pid);
+              }
+              this.pushSystemChat(
+                `${state.players[pIdx].nickname} abandoned the ranked match (timeout)`,
+              );
+            } else {
+              state.players[pIdx].standInActive = true;
+              if (!state.departedMidMatchIds.includes(pid)) {
+                state.departedMidMatchIds.push(pid);
+              }
+              this.pushSystemChat(
+                `${state.players[pIdx].nickname} disconnected (timeout) — Stand-in Bot active`,
+              );
+            }
+          } else {
+            const [removed] = state.players.splice(pIdx, 1);
+            this.pushSystemChat(`${removed.nickname} disconnected (timeout)`);
+          }
         }
         const sIdx = state.spectators.findIndex((s) => s.playerId === pid);
         if (sIdx >= 0) {
           state.spectators.splice(sIdx, 1);
         }
         this.reassignHostIfNeeded(state);
-        this.reindexSeats(state);
+        if (state.status !== 'playing') {
+          this.reindexSeats(state);
+        }
         changed = true;
       }
     }
 
-    if (changed) {
+    let matchFinished = false;
+    if (state.status === 'playing' && state.mode === 'ranked' && changed) {
+      const remainingHumans = state.players.filter(
+        (p) => !p.isBot && !state.abandonedRankedIds.includes(p.playerId),
+      );
+      if (remainingHumans.length < 2) {
+        matchFinished = await this.finishMatchIfEnded(state, true);
+      }
+    }
+
+    if (this.ctx.getWebSockets().length === 0 && Object.keys(state.disconnects).length === 0) {
+      if (
+        state.status === 'playing' ||
+        state.gameState !== null ||
+        state.departedMidMatchIds.length > 0 ||
+        state.abandonedRankedIds.length > 0 ||
+        state.rankedCountdownEndsAt !== null
+      ) {
+        this.resetMatchToWaiting(state);
+        changed = true;
+      }
+    }
+
+    if (!matchFinished && state.mode === 'ranked' && state.status === 'waiting') {
+      const prevCountdown = state.rankedCountdownEndsAt;
+      if (prevCountdown !== null && nowMs >= prevCountdown) {
+        const def = getRegisteredGame(state.gameId);
+        const minRequired = def ? Math.max(2, def.minPlayers) : 2;
+        const onlineHumans = state.players.filter(
+          (p) => !p.isBot && p.connectionStatus === 'online',
+        );
+        const hasBots = state.players.some((p) => p.isBot);
+        if (def && !hasBots && onlineHumans.length >= minRequired) {
+          await this.startMatchInternal(state);
+          return;
+        }
+        state.rankedCountdownEndsAt = null;
+        changed = true;
+      } else {
+        await this.updateRankedCountdown(state);
+        if (state.rankedCountdownEndsAt !== prevCountdown) {
+          changed = true;
+        }
+      }
+    }
+
+    if (changed && !matchFinished) {
       this.saveState();
       this.broadcastRoomState();
       await this.syncLobbyRegistry();
     }
-    await this.scheduleDisconnectAlarm(state);
+    this.ensureTickLoopRunning(state);
+    await this.scheduleNextAlarm(state);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -757,6 +1087,11 @@ export class PartyRoomDO extends DurableObject<Env> {
         botNextActAt: {},
         matchSeed: 1,
         rotationOffset: 0,
+        departedMidMatchIds: [],
+        abandonedRankedIds: [],
+        matchStartedAt: null,
+        matchPlayerMeta: {},
+        rankedCountdownEndsAt: null,
       };
       this.saveState();
       return Response.json({ ok: true });
@@ -772,7 +1107,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       return Response.json({ error: 'EXPECTED_WEBSOCKET' }, { status: 426 });
     }
 
-    let state = this.loadState();
+    const state = this.loadState();
     const roomCode = (url.searchParams.get('code') ?? '').toUpperCase();
     if (!state) {
       return Response.json({ error: 'ROOM_NOT_FOUND', code: roomCode }, { status: 404 });
@@ -818,6 +1153,9 @@ export class PartyRoomDO extends DurableObject<Env> {
       existingPlayer.nickname = nickname;
       existingPlayer.avatarConfig = avatarConfig;
       delete state.disconnects[playerId];
+      if (state.departedMidMatchIds.includes(playerId)) {
+        state.departedMidMatchIds = state.departedMidMatchIds.filter((id) => id !== playerId);
+      }
       if (tokenMatches) {
         this.pushSystemChat(`${nickname} reconnected`);
       }
@@ -878,7 +1216,12 @@ export class PartyRoomDO extends DurableObject<Env> {
     server.serializeAttachment(attachment);
     this.ctx.acceptWebSocket(server);
 
+    if (state.mode === 'ranked' && state.status === 'waiting') {
+      await this.updateRankedCountdown(state);
+    }
+
     this.saveState();
+    this.ensureTickLoopRunning(state);
 
     const def = getRegisteredGame(state.gameId);
     const projectedView =
@@ -905,6 +1248,8 @@ export class PartyRoomDO extends DurableObject<Env> {
     const state = this.loadState();
     const att = ws.deserializeAttachment() as SocketAttachment | null;
     if (!state || !att) return;
+
+    this.ensureTickLoopRunning(state);
 
     const text = typeof rawMessage === 'string' ? rawMessage : new TextDecoder().decode(rawMessage);
     let parsedJson: unknown;
@@ -933,6 +1278,9 @@ export class PartyRoomDO extends DurableObject<Env> {
       const p = state.players.find((pl) => pl.playerId === att.playerId);
       if (p) {
         p.ready = msg.ready;
+        if (state.mode === 'ranked' && state.status === 'waiting') {
+          await this.updateRankedCountdown(state);
+        }
         this.saveState();
         this.broadcastRoomState();
       }
@@ -955,6 +1303,12 @@ export class PartyRoomDO extends DurableObject<Env> {
         s.nickname = cleanName;
         s.avatarConfig = msg.avatarConfig;
       }
+      if (state.matchPlayerMeta[att.playerId]) {
+        state.matchPlayerMeta[att.playerId] = {
+          nickname: cleanName,
+          avatarConfig: msg.avatarConfig,
+        };
+      }
       this.saveState();
       this.broadcastRoomState();
       await this.syncLobbyRegistry();
@@ -966,22 +1320,28 @@ export class PartyRoomDO extends DurableObject<Env> {
         this.sendToSocket(ws, { type: 'ERROR', code: 'HOST_ONLY', message: 'Only Host can switch games' });
         return;
       }
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_GAME_NOT_ALLOWED',
+          message: 'Game cannot be changed in Ranked mode.',
+        });
+        return;
+      }
+      if (state.status === 'playing') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'MATCH_IN_PROGRESS',
+          message: 'Cannot switch games while a match is in progress.',
+        });
+        return;
+      }
       const catalogEntry = getGameById(msg.gameId);
       if (!catalogEntry) {
         this.sendToSocket(ws, { type: 'ERROR', code: 'UNKNOWN_GAME', message: 'Game not found' });
         return;
       }
-      if (state.mode === 'ranked' && !catalogEntry.rankedEnabled) {
-        this.sendToSocket(ws, {
-          type: 'ERROR',
-          code: 'RANKED_GAME_NOT_ALLOWED',
-          message: 'This game does not support Ranked mode.',
-        });
-        return;
-      }
-      this.stopTickLoop();
-      state.status = 'waiting';
-      state.gameState = null;
+      this.resetMatchToWaiting(state);
       state.gameId = catalogEntry.id;
       state.lastOutcome = null;
       this.rebalanceOverflowToSpectators(state);
@@ -1011,7 +1371,15 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
 
     if (msg.type === 'SET_VISIBILITY') {
-      if (!isHost || state.mode === 'ranked') return;
+      if (!isHost) return;
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Room visibility is locked in Ranked mode.',
+        });
+        return;
+      }
       state.visibility = msg.visibility;
       this.rebalanceOverflowToSpectators(state);
       this.saveState();
@@ -1030,7 +1398,16 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
 
     if (msg.type === 'SET_HOUSE_RULES') {
-      if (!isHost || state.status === 'playing') return;
+      if (!isHost) return;
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'House rules are locked in Ranked mode.',
+        });
+        return;
+      }
+      if (state.status === 'playing') return;
       state.houseRules = { ...(state.houseRules ?? {}), ...msg.houseRules };
       this.saveState();
       this.broadcastRoomState();
@@ -1077,6 +1454,22 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'REMOVE_MEMBER') {
       if (!isHost || msg.playerId === att.playerId) return;
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Cannot remove players in Ranked mode.',
+        });
+        return;
+      }
+      if (state.status === 'playing') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'MATCH_IN_PROGRESS',
+          message: 'Cannot remove players while a match is in progress.',
+        });
+        return;
+      }
       state.players = state.players.filter((p) => p.playerId !== msg.playerId);
       state.spectators = state.spectators.filter((s) => s.playerId !== msg.playerId);
       delete state.disconnects[msg.playerId];
@@ -1116,54 +1509,42 @@ export class PartyRoomDO extends DurableObject<Env> {
         });
         return;
       }
-      if (state.players.length < def.minPlayers) {
+      const minRequired = state.mode === 'ranked' ? Math.max(2, def.minPlayers) : def.minPlayers;
+      if (state.mode === 'ranked') {
+        const onlineHumans = state.players.filter(
+          (p) => !p.isBot && p.connectionStatus === 'online',
+        ).length;
+        if (onlineHumans < minRequired) {
+          this.sendToSocket(ws, {
+            type: 'ERROR',
+            code: 'NOT_ENOUGH_PLAYERS',
+            message: `Need at least ${minRequired} online players for Ranked.`,
+          });
+          return;
+        }
+      } else if (state.players.length < minRequired) {
         this.sendToSocket(ws, {
           type: 'ERROR',
           code: 'NOT_ENOUGH_PLAYERS',
-          message: `Need at least ${def.minPlayers} players (add a Bot or invite friends).`,
+          message: `Need at least ${minRequired} players (add a Bot or invite friends).`,
         });
         return;
       }
-      const nowMs = Date.now();
-      const seedBytes = new Uint32Array(1);
-      crypto.getRandomValues(seedBytes);
-      const seed = seedBytes[0];
-
-      state.status = 'playing';
-      state.lastOutcome = null;
-      state.matchSeed = seed;
-      state.botNextActAt = {};
-      state.gameState = def.createInitialState(
-        state.players.map((p) => ({
-          playerId: p.playerId,
-          nickname: p.nickname,
-          avatarConfig: p.avatarConfig,
-          isBot: p.isBot,
-          botDifficulty: p.botDifficulty,
-          seatIndex: p.seatIndex,
-        })),
-        {
-          seed,
-          locale: state.locale,
-          mode: state.mode ?? (state.visibility === 'public' ? 'public' : 'party'),
-          houseRules: state.houseRules ?? {},
-        },
-        nowMs,
-      );
-      this.saveState();
-      this.broadcastRoomState();
-      this.broadcastGameViews();
-      this.startTickLoop(def.tickRateHz ?? 4);
-      await this.syncLobbyRegistry();
+      await this.startMatchInternal(state);
       return;
     }
 
     if (msg.type === 'STOP_MATCH') {
       if (!isHost) return;
-      this.stopTickLoop();
-      state.status = 'waiting';
-      state.gameState = null;
-      state.botNextActAt = {};
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Ranked matches cannot be stopped early.',
+        });
+        return;
+      }
+      this.resetMatchToWaiting(state);
       this.saveState();
       this.broadcastRoomState();
       await this.syncLobbyRegistry();
@@ -1178,24 +1559,24 @@ export class PartyRoomDO extends DurableObject<Env> {
       if (!def) return;
       const check = def.validateAction(state.gameState, att.playerId, msg.action);
       if (!check.ok) return;
-      state.gameState = def.applyAction(state.gameState, att.playerId, msg.action, Date.now());
+      const nowMs = Date.now();
+      state.gameState = def.applyAction(state.gameState, att.playerId, msg.action, nowMs);
       if (await this.finishMatchIfEnded(state)) {
         return;
       }
-      this.saveState();
+      if (!HIGH_FREQ_GAMES.has(state.gameId) || nowMs - this.lastSavedAt >= STATE_SAVE_INTERVAL_MS) {
+        this.saveState();
+      }
       this.broadcastGameViews();
       return;
     }
 
     if (msg.type === 'CHAT_SEND') {
       const nowMs = Date.now();
-      const history = (this.chatTimestamps.get(att.playerId) ?? []).filter((t) => nowMs - t < CHAT_WINDOW_MS);
-      if (history.length >= CHAT_LIMIT_COUNT) {
+      if (!this.checkChatRateLimit(att.playerId, nowMs)) {
         this.sendToSocket(ws, { type: 'ERROR', code: 'RATE_LIMITED', message: 'Too many messages' });
         return;
       }
-      history.push(nowMs);
-      this.chatTimestamps.set(att.playerId, history);
 
       const cleanText = censorProfanity(msg.text.trim().slice(0, 200));
       if (!cleanText) return;
@@ -1218,8 +1599,13 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
 
     if (msg.type === 'EMOTE') {
-      const cleanEmote = censorProfanity(msg.text.trim().slice(0, 16));
       const nowMs = Date.now();
+      if (!this.checkChatRateLimit(att.playerId, nowMs)) {
+        this.sendToSocket(ws, { type: 'ERROR', code: 'RATE_LIMITED', message: 'Too many messages' });
+        return;
+      }
+      const cleanEmote = censorProfanity(msg.text.trim().slice(0, 16));
+      if (!cleanEmote) return;
       const p = state.players.find((pl) => pl.playerId === att.playerId);
       if (p) {
         p.lastEmote = { text: cleanEmote, at: nowMs };
@@ -1283,7 +1669,8 @@ export class PartyRoomDO extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
-    await this.handleSocketDrop(ws, code === 1000 || code === 4000 || code === 4001);
+    if (code === 4000) return;
+    await this.handleSocketDrop(ws, code === 1000 || code === 4001);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
@@ -1296,16 +1683,35 @@ export class PartyRoomDO extends DurableObject<Env> {
     if (!state || !att) return;
 
     // Ignore close event from a superseded socket
-    const current = this.findSocketByPlayerId(att.playerId);
-    if (current && current !== ws) return;
+    const current = this.findSocketByPlayerId(att.playerId, ws);
+    if (current) return;
 
     const pIdx = state.players.findIndex((p) => p.playerId === att.playerId);
     const sIdx = state.spectators.findIndex((s) => s.playerId === att.playerId);
 
     if (intentionalLeave) {
       if (pIdx >= 0) {
-        const [removed] = state.players.splice(pIdx, 1);
-        this.pushSystemChat(`${removed.nickname} left the room`);
+        if (state.status === 'playing') {
+          const player = state.players[pIdx];
+          player.connectionStatus = 'reconnecting';
+          player.inVoice = false;
+          if (state.mode === 'ranked') {
+            player.standInActive = false;
+            if (!state.abandonedRankedIds.includes(att.playerId)) {
+              state.abandonedRankedIds.push(att.playerId);
+            }
+            this.pushSystemChat(`${player.nickname} abandoned the ranked match`);
+          } else {
+            player.standInActive = true;
+            if (!state.departedMidMatchIds.includes(att.playerId)) {
+              state.departedMidMatchIds.push(att.playerId);
+            }
+            this.pushSystemChat(`${player.nickname} left the room — Stand-in Bot active`);
+          }
+        } else {
+          const [removed] = state.players.splice(pIdx, 1);
+          this.pushSystemChat(`${removed.nickname} left the room`);
+        }
       }
       if (sIdx >= 0) {
         state.spectators.splice(sIdx, 1);
@@ -1313,9 +1719,11 @@ export class PartyRoomDO extends DurableObject<Env> {
       delete state.disconnects[att.playerId];
       delete state.reconnectTokens[att.playerId];
       this.reassignHostIfNeeded(state);
-      this.reindexSeats(state);
+      if (state.status !== 'playing') {
+        this.reindexSeats(state);
+      }
     } else {
-      // Unexpected drop: 45s grace window + immediate Stand-in Bot during active match
+      // Unexpected drop: 45s grace window + immediate Stand-in Bot during casual active match
       const deadlineMs = Date.now() + RECONNECT_GRACE_MS;
       state.disconnects[att.playerId] = { playerId: att.playerId, deadlineMs };
       if (pIdx >= 0) {
@@ -1337,11 +1745,33 @@ export class PartyRoomDO extends DurableObject<Env> {
         state.spectators[sIdx].connectionStatus = 'reconnecting';
         state.spectators[sIdx].inVoice = false;
       }
-      await this.scheduleDisconnectAlarm(state);
+      await this.scheduleNextAlarm(state);
     }
 
-    if (this.ctx.getWebSockets().length === 0 && state.status !== 'playing') {
-      this.stopTickLoop();
+    let matchFinished = false;
+    if (state.status === 'playing' && state.mode === 'ranked' && intentionalLeave) {
+      const remainingHumans = state.players.filter(
+        (p) => !p.isBot && !state.abandonedRankedIds.includes(p.playerId),
+      );
+      if (remainingHumans.length < 2) {
+        matchFinished = await this.finishMatchIfEnded(state, true);
+      }
+    }
+
+    const remainingSockets = this.ctx.getWebSockets().filter((s) => s !== ws);
+    if (remainingSockets.length === 0 && Object.keys(state.disconnects).length === 0) {
+      this.resetMatchToWaiting(state);
+      this.saveState();
+      await this.syncLobbyRegistry();
+      return;
+    }
+
+    if (matchFinished) {
+      return;
+    }
+
+    if (state.mode === 'ranked' && state.status === 'waiting') {
+      await this.updateRankedCountdown(state);
     }
 
     this.saveState();

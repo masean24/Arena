@@ -73,4 +73,75 @@ describe('@arenaverse/game-color-clash', () => {
     expect(action).not.toBeNull();
     expect(colorClashGame.validateAction(state, 'b1', action!).ok).toBe(true);
   });
+
+  it('clears stale catchablePlayerId on draw back to 2+ cards and after the next turn completes', () => {
+    let state: ColorClashState = colorClashGame.createInitialState(
+      [
+        { playerId: 'p1', nickname: 'Alice', avatarConfig: '{}', isBot: false, seatIndex: 0 },
+        { playerId: 'p2', nickname: 'Bob', avatarConfig: '{}', isBot: false, seatIndex: 1 },
+      ],
+      { seed: 13, locale: 'en', mode: 'party' },
+      1000,
+    );
+    state.discardPile = [{ id: 'top', color: 'coral', kind: 'number', value: 4 }];
+    state.currentColor = 'coral';
+    state.players[0].hand = [
+      { id: 'skip1', color: 'coral', kind: 'skip' },
+      { id: 'keep1', color: 'cyan', kind: 'number', value: 7 },
+    ];
+    state.players[1].hand = [
+      { id: 'b1', color: 'coral', kind: 'number', value: 8 },
+      { id: 'b2', color: 'amber', kind: 'number', value: 2 },
+    ];
+
+    // Alice drops to 1 card via Skip in 2p -> still Alice's turn, Alice is catchable
+    state = colorClashGame.applyAction(state, 'p1', { type: 'PLAY_CARD', cardId: 'skip1' }, 1500);
+    expect(state.catchablePlayerId).toBe('p1');
+    expect(state.currentTurnIndex).toBe(0);
+
+    // Sub-second tick keeps exact same object reference
+    const sameRef = colorClashGame.tick!(state, 200, 1700);
+    expect(sameRef).toBe(state);
+    // Crossing a second boundary emits updated turnRemainingMs
+    const nextSec = colorClashGame.tick!(state, 500, 2600);
+    expect(nextSec).not.toBe(state);
+    expect(nextSec.turnRemainingMs).toBe(23900);
+
+    // Alice draws back to 2 cards -> catchablePlayerId clears
+    state = colorClashGame.applyAction(state, 'p1', { type: 'DRAW_CARD' }, 3000);
+    expect(state.players[0].hand.length).toBe(2);
+    expect(state.catchablePlayerId).toBeNull();
+
+    // Now test clearing when the NEXT player completes their turn via PLAY_CARD (staying at 2+ cards)
+    state.discardPile = [{ id: 'top2', color: 'coral', kind: 'number', value: 4 }];
+    state.currentColor = 'coral';
+    state.players[0].hand = [{ id: 'a1', color: 'coral', kind: 'number', value: 1 }];
+    state.players[1].hand = [
+      { id: 'b1', color: 'coral', kind: 'number', value: 8 },
+      { id: 'b2', color: 'amber', kind: 'number', value: 2 },
+      { id: 'b3', color: 'cyan', kind: 'number', value: 5 },
+    ];
+    state.catchablePlayerId = 'p1';
+    state.currentTurnIndex = 1;
+    state = colorClashGame.applyAction(state, 'p2', { type: 'PLAY_CARD', cardId: 'b1' }, 4000);
+    expect(state.catchablePlayerId).toBeNull();
+
+    // And when the next player drops to 1 card without calling CLASH, catchable switches from p1 to p2
+    state.discardPile = [{ id: 'top3', color: 'amber', kind: 'number', value: 2 }];
+    state.currentColor = 'amber';
+    state.catchablePlayerId = 'p1';
+    state.currentTurnIndex = 1;
+    state = colorClashGame.applyAction(state, 'p2', { type: 'PLAY_CARD', cardId: 'b2' }, 4500);
+    expect(state.catchablePlayerId).toBe('p2');
+
+    // And clearing when the NEXT player completes their turn via DRAW_CARD
+    state.catchablePlayerId = 'p1';
+    state.currentTurnIndex = 1;
+    state = colorClashGame.applyAction(state, 'p2', { type: 'DRAW_CARD' }, 5000);
+    expect(state.catchablePlayerId).toBeNull();
+
+    // Synthetic dtMs timeout works without advancing nowMs
+    const timedOut = colorClashGame.tick!(state, 26000, 5000);
+    expect(timedOut.currentTurnIndex).toBe(1);
+  });
 });

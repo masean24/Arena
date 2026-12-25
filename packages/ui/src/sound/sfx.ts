@@ -130,6 +130,66 @@ class ArcadeSfxEngine {
     this.tone(784, 784, 0.14, 'triangle', 0.08, 0.18);
     this.tone(1046, 1046, 0.34, 'triangle', 0.1, 0.28);
   }
+
+  capture(): void {
+    this.tone(360, 560, 0.075, 'square', 0.055, 0);
+    this.tone(560, 880, 0.11, 'triangle', 0.08, 0.06);
+  }
+
+  sink(): void {
+    this.tone(420, 260, 0.06, 'sine', 0.08, 0);
+    this.tone(660, 990, 0.12, 'triangle', 0.08, 0.07);
+    this.tone(990, 1320, 0.22, 'sine', 0.08, 0.14);
+  }
+
+  splash(): void {
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const sampleRate = ctx.sampleRate;
+    const length = Math.floor(sampleRate * 0.28);
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(280, ctx.currentTime + 0.26);
+    filter.Q.value = 1.4;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+  }
+
+  dash(): void {
+    this.tone(240, 740, 0.11, 'sawtooth', 0.045, 0);
+    this.tone(620, 320, 0.09, 'triangle', 0.05, 0.05);
+  }
+
+  correct(): void {
+    this.tone(523, 523, 0.09, 'triangle', 0.08, 0);
+    this.tone(659, 659, 0.09, 'triangle', 0.08, 0.06);
+    this.tone(784, 987, 0.18, 'sine', 0.09, 0.12);
+  }
+
+  wrong(): void {
+    this.tone(220, 170, 0.14, 'sawtooth', 0.045, 0);
+    this.tone(175, 130, 0.18, 'triangle', 0.05, 0.09);
+  }
+
+  tick(): void {
+    this.tone(880, 760, 0.035, 'sine', 0.055);
+  }
 }
 
 export const sfx = new ArcadeSfxEngine();

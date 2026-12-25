@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getGameById } from '@arenaverse/config';
 import type { PublicRoomSummary } from '@arenaverse/game-sdk';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ArrowRight, Users } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Users } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
+import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
 import { useSession } from '@/lib/session';
 
 export function JoinRoomClient({
@@ -18,16 +19,32 @@ export function JoinRoomClient({
   initialRoom: PublicRoomSummary | null;
 }) {
   const router = useRouter();
-  const { nickname, avatar, locale, updateProfile, t } = useSession();
-  const [nameDraft, setNameDraft] = useState('');
+  const { ready, nickname, avatar, locale, tier, updateProfile, t } = useSession();
+  const [nameDraft, setNameDraft] = useState(nickname);
+  const [nameInitialized, setNameInitialized] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  useEffect(() => {
+    if (ready && !nameInitialized) {
+      setNameDraft(nickname);
+      setNameInitialized(true);
+    }
+  }, [nameInitialized, nickname, ready]);
 
   const game = initialRoom ? getGameById(initialRoom.gameId) : undefined;
-  const displayName = nameDraft || nickname;
+  const isRanked = initialRoom?.mode === 'ranked';
+  const rankedNeedsAuth = isRanked && tier !== 'user';
 
   const handleEnter = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (nameDraft.trim().length >= 2) {
+    if (!initialRoom) return;
+    if (rankedNeedsAuth) {
+      sfx.click();
+      setAccountOpen(true);
+      return;
+    }
+    if (nameDraft.trim().length >= 2 && nameDraft.trim() !== nickname) {
       await updateProfile(nameDraft.trim(), avatar);
     }
     sfx.join();
@@ -56,6 +73,11 @@ export function JoinRoomClient({
                 {t('join.seats', { count: initialRoom.playerCount, max: initialRoom.maxPlayers })} ·{' '}
                 {t('browser.hostBy', { name: initialRoom.hostNickname })}
               </p>
+              {rankedNeedsAuth && (
+                <div className="av-info-box" style={{ textAlign: 'left', marginBottom: 16 }}>
+                  {t('join.rankedAccountNote')}
+                </div>
+              )}
             </>
           ) : (
             <p style={{ margin: '0 0 20px', color: 'var(--av-text-muted)', fontSize: '0.92rem' }}>
@@ -73,18 +95,32 @@ export function JoinRoomClient({
                 <input
                   id="join-nickname-input"
                   className="av-input"
-                  value={displayName}
+                  value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   maxLength={18}
                   minLength={2}
+                  disabled={!initialRoom}
                 />
               </div>
             </div>
 
-            <ArcadeButton id="join-enter-room-btn" type="submit" variant="primary" size="lg">
-              {t('join.enterRoom')}
-              <ArrowRight size={18} />
-            </ArcadeButton>
+            {rankedNeedsAuth ? (
+              <ArcadeButton id="join-upgrade-btn" type="submit" variant="primary" size="lg">
+                <ShieldCheck size={18} />
+                {t('ranked.upgradeNow')}
+              </ArcadeButton>
+            ) : (
+              <ArcadeButton
+                id="join-enter-room-btn"
+                type="submit"
+                variant="primary"
+                size="lg"
+                disabled={!initialRoom}
+              >
+                {t('join.enterRoom')}
+                <ArrowRight size={18} />
+              </ArcadeButton>
+            )}
 
             <ArcadeButton type="button" variant="ghost" onClick={() => router.push('/')}>
               {t('join.backLobby')}
@@ -93,6 +129,7 @@ export function JoinRoomClient({
         </div>
       </main>
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <AccountUpgradeModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </div>
   );
 }

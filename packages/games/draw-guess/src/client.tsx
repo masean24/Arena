@@ -23,11 +23,17 @@ const BRUSH_SIZES = [4, 8, 14];
 const LOGICAL_W = 800;
 const LOGICAL_H = 500;
 
-function drawStrokeOnCtx(ctx: CanvasRenderingContext2D, stroke: VectorStroke): void {
+function drawStrokeOnCtx(
+  ctx: CanvasRenderingContext2D,
+  stroke: VectorStroke,
+  canvasBg: 'light' | 'dark',
+): void {
   if (stroke.points.length === 0) return;
+  const resolvedColor =
+    stroke.color === 'ERASER' ? (canvasBg === 'dark' ? '#111827' : '#F8FAFC') : stroke.color;
   ctx.save();
-  ctx.strokeStyle = stroke.color;
-  ctx.fillStyle = stroke.color;
+  ctx.strokeStyle = resolvedColor;
+  ctx.fillStyle = resolvedColor;
   ctx.lineWidth = stroke.size;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -73,11 +79,15 @@ export function DrawGuessStage({
   exitLabel,
 }: DrawGuessStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef(false);
   const currentPtsRef = useRef<[number, number][]>([]);
+  const strokeMetaRef = useRef<{ color: string; size: number }>({ color: '#0F172A', size: 8 });
+  const hasFlushedSegmentRef = useRef(false);
   const pendingStrokesRef = useRef<VectorStroke[]>([]);
   const batchTimerRef = useRef<number | null>(null);
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
 
   const [inkColor, setInkColor] = useState('#0F172A');
   const [brushSize, setBrushSize] = useState(8);
@@ -90,6 +100,44 @@ export function DrawGuessStage({
   const secs = Math.ceil(view.phaseRemainingMs / 1000);
   const drawerName = view.players.find((p) => p.playerId === view.drawerPlayerId)?.nickname ?? '';
 
+  const victoryPlayedRef = useRef(false);
+  const prevHasGuessedRef = useRef(Boolean(me?.hasGuessed));
+  const prevCloseRef = useRef<string | null>(view.myCloseFeedback);
+  const prevLastFeedIdRef = useRef<string | null>(view.guessFeed[view.guessFeed.length - 1]?.id ?? null);
+
+  useEffect(() => {
+    if (view.phase === 'finished' && !victoryPlayedRef.current) {
+      victoryPlayedRef.current = true;
+      sfx.victory();
+    } else if (view.phase !== 'finished') {
+      victoryPlayedRef.current = false;
+    }
+  }, [view.phase]);
+
+  useEffect(() => {
+    const nowGuessed = Boolean(me?.hasGuessed);
+    if (!prevHasGuessedRef.current && nowGuessed) {
+      sfx.correct();
+    }
+    prevHasGuessedRef.current = nowGuessed;
+  }, [me?.hasGuessed]);
+
+  useEffect(() => {
+    if (view.myCloseFeedback && view.myCloseFeedback !== prevCloseRef.current) {
+      sfx.wrong();
+    }
+    prevCloseRef.current = view.myCloseFeedback;
+  }, [view.myCloseFeedback]);
+
+  useEffect(() => {
+    const last = view.guessFeed[view.guessFeed.length - 1];
+    const lastId = last?.id ?? null;
+    if (last && lastId !== prevLastFeedIdRef.current && last.playerId === view.myPlayerId && last.kind === 'guess') {
+      sfx.wrong();
+    }
+    prevLastFeedIdRef.current = lastId;
+  }, [view.guessFeed, view.myPlayerId]);
+
   // Render authoritative strokes onto canvas
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -101,16 +149,26 @@ export function DrawGuessStage({
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
     for (const stroke of view.strokes) {
-      drawStrokeOnCtx(ctx, stroke);
+      drawStrokeOnCtx(ctx, stroke, view.canvasBg);
     }
     if (drawingRef.current && currentPtsRef.current.length > 0) {
-      const effectiveColor = eraser ? (view.canvasBg === 'dark' ? '#111827' : '#F8FAFC') : inkColor;
-      drawStrokeOnCtx(ctx, { color: effectiveColor, size: brushSize, points: currentPtsRef.current });
+      drawStrokeOnCtx(
+        ctx,
+        {
+          color: strokeMetaRef.current.color,
+          size: strokeMetaRef.current.size,
+          points: currentPtsRef.current,
+        },
+        view.canvasBg,
+      );
     }
-  }, [brushSize, eraser, inkColor, view.canvasBg, view.strokes]);
+  }, [view.canvasBg, view.strokes]);
 
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = feedContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [view.guessFeed.length]);
 
   useEffect(() => {
@@ -172,15 +230,30 @@ export function DrawGuessStage({
     if (pendingStrokesRef.current.length === 0) return;
     const payload = pendingStrokesRef.current;
     pendingStrokesRef.current = [];
-    onAction({ type: 'ADD_STROKES', strokes: payload });
+    onActionRef.current({ type: 'ADD_STROKES', strokes: payload });
   };
 
-  const scheduleFlush = () => {
+  const flushActiveSegment = () => {
+    const pts = currentPtsRef.current;
+    if (pts.length < 2) return;
+    const segment = pts.slice();
+    // Retain last point so the next streamed segment joins seamlessly
+    currentPtsRef.current = [pts[pts.length - 1]];
+    hasFlushedSegmentRef.current = true;
+    pendingStrokesRef.current.push({
+      color: strokeMetaRef.current.color,
+      size: strokeMetaRef.current.size,
+      points: segment,
+    });
+    flushBatch();
+  };
+
+  const scheduleLiveFlush = () => {
     if (batchTimerRef.current !== null) return;
     batchTimerRef.current = window.setTimeout(() => {
       batchTimerRef.current = null;
-      flushBatch();
-    }, 65);
+      flushActiveSegment();
+    }, 100);
   };
 
   const getNormPos = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
@@ -194,13 +267,18 @@ export function DrawGuessStage({
     if (!isDrawer || view.phase !== 'drawing') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
+    hasFlushedSegmentRef.current = false;
+    strokeMetaRef.current = { color: eraser ? 'ERASER' : inkColor, size: brushSize };
     const pos = getNormPos(e);
     currentPtsRef.current = [pos];
 
     const ctx = canvasRef.current?.getContext('2d');
     if (ctx) {
-      const effectiveColor = eraser ? (view.canvasBg === 'dark' ? '#111827' : '#F8FAFC') : inkColor;
-      drawStrokeOnCtx(ctx, { color: effectiveColor, size: brushSize, points: [pos] });
+      drawStrokeOnCtx(
+        ctx,
+        { color: strokeMetaRef.current.color, size: strokeMetaRef.current.size, points: [pos] },
+        view.canvasBg,
+      );
     }
   };
 
@@ -211,25 +289,45 @@ export function DrawGuessStage({
 
     const ctx = canvasRef.current?.getContext('2d');
     if (ctx) {
-      const effectiveColor = eraser ? (view.canvasBg === 'dark' ? '#111827' : '#F8FAFC') : inkColor;
-      drawStrokeOnCtx(ctx, {
-        color: effectiveColor,
-        size: brushSize,
-        points: currentPtsRef.current.slice(-3),
-      });
+      drawStrokeOnCtx(
+        ctx,
+        {
+          color: strokeMetaRef.current.color,
+          size: strokeMetaRef.current.size,
+          points: currentPtsRef.current.slice(-3),
+        },
+        view.canvasBg,
+      );
+    }
+
+    if (currentPtsRef.current.length >= 380) {
+      if (batchTimerRef.current !== null) {
+        window.clearTimeout(batchTimerRef.current);
+        batchTimerRef.current = null;
+      }
+      flushActiveSegment();
+    } else {
+      scheduleLiveFlush();
     }
   };
 
   const handlePointerUp = () => {
     if (!drawingRef.current) return;
     drawingRef.current = false;
+    if (batchTimerRef.current !== null) {
+      window.clearTimeout(batchTimerRef.current);
+      batchTimerRef.current = null;
+    }
     const pts = currentPtsRef.current;
     currentPtsRef.current = [];
-    if (pts.length === 0) return;
-
-    const effectiveColor = eraser ? (view.canvasBg === 'dark' ? '#111827' : '#F8FAFC') : inkColor;
-    pendingStrokesRef.current.push({ color: effectiveColor, size: brushSize, points: pts });
-    scheduleFlush();
+    if (pts.length > 0 && (!hasFlushedSegmentRef.current || pts.length >= 2)) {
+      pendingStrokesRef.current.push({
+        color: strokeMetaRef.current.color,
+        size: strokeMetaRef.current.size,
+        points: pts,
+      });
+    }
+    hasFlushedSegmentRef.current = false;
     flushBatch();
   };
 
@@ -244,6 +342,14 @@ export function DrawGuessStage({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {isSpectator && (
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
+            {locale === 'en' ? 'Spectating match' : 'Menonton pertandingan'}
+          </span>
+        </div>
+      )}
+
       {/* HUD */}
       <div
         style={{
@@ -442,7 +548,10 @@ export function DrawGuessStage({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', borderRadius: 14, background: '#0e1422', border: '1px solid var(--av-border)', overflow: 'hidden' }}>
-          <div style={{ maxHeight: 160, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div
+            ref={feedContainerRef}
+            style={{ maxHeight: 160, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
             {view.guessFeed.map((g) => (
               <div key={g.id} className="av-chat-msg" data-kind={g.kind === 'correct' ? 'emote' : 'chat'} style={{ padding: '5px 8px', fontSize: '0.8rem' }}>
                 <span className="av-chat-author" style={{ color: g.kind === 'correct' ? '#10D9A0' : undefined }}>
@@ -451,7 +560,6 @@ export function DrawGuessStage({
                 <span>{g.text}</span>
               </div>
             ))}
-            <div ref={feedEndRef} />
           </div>
 
           {view.myCloseFeedback && (

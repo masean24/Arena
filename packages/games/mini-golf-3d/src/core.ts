@@ -83,6 +83,8 @@ function resolveCircleAABB(
   rw: number,
   rd: number,
   restitution = 0.78,
+  obsVx = 0,
+  obsVz = 0,
 ): void {
   const halfW = rw / 2;
   const halfD = rd / 2;
@@ -124,7 +126,9 @@ function resolveCircleAABB(
 
   b.x += nx * overlap;
   b.z += nz * overlap;
-  const vn = b.vx * nx + b.vz * nz;
+  const rvx = b.vx - obsVx;
+  const rvz = b.vz - obsVz;
+  const vn = rvx * nx + rvz * nz;
   if (vn < 0) {
     b.vx -= (1 + restitution) * vn * nx;
     b.vz -= (1 + restitution) * vn * nz;
@@ -244,7 +248,16 @@ function stepBallPhysics(b: GolfPlayerState, course: GolfHoleDef, elapsedMs: num
     // Moving gate resolves even if ball is resting right in its path
     if (course.movingGate) {
       const g = getGateRect(course.movingGate, elapsedMs);
-      resolveCircleAABB(b, g.x, g.z, g.w, g.d, 0.85);
+      const gateSpeed =
+        Math.cos((elapsedMs / 1000) * course.movingGate.speed) *
+        course.movingGate.range *
+        course.movingGate.speed;
+      const gateVx = course.movingGate.axis === 'x' ? gateSpeed : 0;
+      const gateVz = course.movingGate.axis === 'z' ? gateSpeed : 0;
+      resolveCircleAABB(b, g.x, g.z, g.w, g.d, 0.85, gateVx, gateVz);
+      if (!b.moving && Math.hypot(b.vx, b.vz) > STOP_SPEED) {
+        b.moving = true;
+      }
     }
   }
 }

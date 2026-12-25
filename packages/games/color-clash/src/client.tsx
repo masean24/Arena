@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
 import { AlertTriangle, RotateCcw, RotateCw, ShieldAlert, Trophy } from 'lucide-react';
 import {
@@ -166,9 +166,25 @@ export function ColorClashStage({
   exitLabel,
 }: ColorClashStageProps) {
   const [pendingWildCard, setPendingWildCard] = useState<ClashCard | null>(null);
+  const victoryPlayedRef = useRef(false);
   const isMyTurn = !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
   const me = view.players.find((p) => p.playerId === view.myPlayerId);
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
+
+  useEffect(() => {
+    if (!isMyTurn || view.phase !== 'playing') {
+      setPendingWildCard(null);
+    }
+  }, [isMyTurn, view.phase]);
+
+  useEffect(() => {
+    if (view.phase === 'finished' && !victoryPlayedRef.current) {
+      victoryPlayedRef.current = true;
+      sfx.victory();
+    } else if (view.phase !== 'finished') {
+      victoryPlayedRef.current = false;
+    }
+  }, [view.phase]);
 
   const playableIds = useMemo(() => {
     if (!isMyTurn) return new Set<string>();
@@ -272,7 +288,10 @@ export function ColorClashStage({
                   <ArcadeButton
                     variant="danger"
                     size="sm"
-                    onClick={() => onAction({ type: 'CATCH_CLASH', targetPlayerId: opp.playerId })}
+                    onClick={() => {
+                      sfx.capture();
+                      onAction({ type: 'CATCH_CLASH', targetPlayerId: opp.playerId });
+                    }}
                   >
                     <ShieldAlert size={14} />
                     CATCH!
@@ -415,7 +434,14 @@ export function ColorClashStage({
               {locale === 'en' ? `Your Hand (${view.myHand.length})` : `Kartumu (${view.myHand.length})`}
             </span>
             {isMyTurn && playableIds.size === 0 && (
-              <ArcadeButton variant="cyan" size="sm" onClick={() => onAction({ type: 'DRAW_CARD' })}>
+              <ArcadeButton
+                variant="cyan"
+                size="sm"
+                onClick={() => {
+                  sfx.click();
+                  onAction({ type: 'DRAW_CARD' });
+                }}
+              >
                 {view.pendingDrawCount > 0
                   ? `${locale === 'en' ? 'Draw' : 'Ambil'} +${view.pendingDrawCount}`
                   : locale === 'en'

@@ -2,13 +2,18 @@ import type { BotDifficulty } from '@arenaverse/game-sdk';
 import { createDrawGuessDefinition, type DrawGuessAction, type DrawGuessPlayerView } from './core';
 import { WORD_BANK, findWordByText, getWordText } from './word-bank';
 
-function matchesMaskedHint(candidate: string, maskedHint: string): boolean {
-  const hintChars = maskedHint.split(' ');
-  if (hintChars.length !== candidate.length) return false;
-  for (let i = 0; i < hintChars.length; i += 1) {
-    const h = hintChars[i];
+export function matchesMaskedHint(candidate: string, maskedHint: string): boolean {
+  if (candidate.length === 0) return false;
+  if (maskedHint.length !== candidate.length * 2 - 1) return false;
+  for (let i = 0; i < candidate.length; i += 1) {
+    const h = maskedHint[i * 2];
     const c = candidate[i].toUpperCase();
-    if (h === '_' || h === '-' || h === ' ') continue;
+    if (i < candidate.length - 1 && maskedHint[i * 2 + 1] !== ' ') return false;
+    if (c === ' ' || c === '-') {
+      if (h !== c) return false;
+      continue;
+    }
+    if (h === '_') continue;
     if (h !== c) return false;
   }
   return true;

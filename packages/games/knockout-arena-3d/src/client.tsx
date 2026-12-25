@@ -45,6 +45,13 @@ function InterpolatedBean({
   const targetPos = useRef(new THREE.Vector3(x, y, z));
   targetPos.current.set(x, y, z);
 
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.position.set(x, y, z);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useFrame(() => {
     if (!ref.current) return;
     ref.current.position.lerp(targetPos.current, 0.28);
@@ -52,7 +59,7 @@ function InterpolatedBean({
   });
 
   return (
-    <group ref={ref} position={[x, y, z]}>
+    <group ref={ref}>
       {/* Capsule Bean Body */}
       <mesh position={[0, 0.56, 0]} castShadow>
         <capsuleGeometry args={[0.36, 0.42, 8, 16]} />
@@ -246,8 +253,19 @@ export function KnockoutArena3DStage({
   const joyCenterRef = useRef<{ x: number; y: number } | null>(null);
   const queuedJumpRef = useRef(false);
   const queuedDashRef = useRef(false);
+  const lastSentRef = useRef({ moveX: 0, moveZ: 0, sentAt: 0 });
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
+
+  const me = view.players.find((p) => p.playerId === view.myPlayerId);
+  const aliveCount = view.players.filter((p) => p.alive).length;
+  const secs = Math.ceil(view.phaseRemainingMs / 1000);
+
+  const victoryPlayedRef = useRef(false);
+  const prevBumpsRef = useRef(me?.bumps ?? 0);
+  const prevAliveRef = useRef(Boolean(me?.alive));
+  const prevPhaseRef = useRef(view.phase);
+  const prevCountdownSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -258,20 +276,70 @@ export function KnockoutArena3DStage({
     }
   }, []);
 
-  // Desktop keyboard listeners + 20Hz throttled input loop
+  useEffect(() => {
+    if (view.phase === 'finished' && !victoryPlayedRef.current) {
+      victoryPlayedRef.current = true;
+      sfx.victory();
+    } else if (view.phase !== 'finished') {
+      victoryPlayedRef.current = false;
+    }
+
+    if (view.phase === 'countdown') {
+      const countSec = Math.max(1, secs);
+      if (countSec !== prevCountdownSecRef.current) {
+        prevCountdownSecRef.current = countSec;
+        sfx.countdown(false);
+      }
+    } else {
+      if (prevPhaseRef.current === 'countdown' && view.phase === 'playing') {
+        sfx.countdown(true);
+      }
+      prevCountdownSecRef.current = null;
+    }
+    prevPhaseRef.current = view.phase;
+  }, [secs, view.phase]);
+
+  useEffect(() => {
+    const bumps = me?.bumps ?? 0;
+    if (bumps > prevBumpsRef.current) {
+      sfx.capture();
+    }
+    prevBumpsRef.current = bumps;
+
+    const alive = Boolean(me?.alive);
+    if (view.phase === 'playing' && prevAliveRef.current && !alive) {
+      sfx.wrong();
+    }
+    prevAliveRef.current = alive;
+  }, [me?.alive, me?.bumps, view.phase]);
+
+  // Desktop keyboard listeners + throttled input loop (no idle 20Hz flood)
   useEffect(() => {
     if (isSpectator || view.phase === 'finished') return;
+
+    const clearKeys = () => {
+      keysRef.current.clear();
+      joyVecRef.current = { x: 0, z: 0 };
+      joyCenterRef.current = null;
+      setJoyKnob({ x: 0, y: 0 });
+      queuedJumpRef.current = false;
+      queuedDashRef.current = false;
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const k = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) {
+        e.preventDefault();
+      }
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
         keysRef.current.add(k);
       } else if (k === 'Space') {
-        e.preventDefault();
+        if (!e.repeat && view.phase === 'playing') sfx.click();
         queuedJumpRef.current = true;
       } else if (k === 'ShiftLeft' || k === 'ShiftRight') {
+        if (!e.repeat && view.phase === 'playing') sfx.dash();
         queuedDashRef.current = true;
       }
     };
@@ -282,8 +350,10 @@ export function KnockoutArena3DStage({
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);
 
     const interval = window.setInterval(() => {
+      if (view.phase !== 'playing') return;
       const keys = keysRef.current;
       let kx = 0;
       let kz = 0;
@@ -299,19 +369,24 @@ export function KnockoutArena3DStage({
       queuedJumpRef.current = false;
       queuedDashRef.current = false;
 
+      const now = Date.now();
+      const last = lastSentRef.current;
+      const changed = Math.hypot(mx - last.moveX, mz - last.moveZ) > 0.02;
+      const movingHeartbeat = (mx !== 0 || mz !== 0) && now - last.sentAt >= 250;
+      if (!changed && !jump && !dash && !movingHeartbeat) return;
+
+      lastSentRef.current = { moveX: mx, moveZ: mz, sentAt: now };
       onActionRef.current({ type: 'INPUT', moveX: mx, moveZ: mz, jump, dash });
     }, 50);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.clearInterval(interval);
     };
   }, [isSpectator, view.phase]);
 
-  const me = view.players.find((p) => p.playerId === view.myPlayerId);
-  const aliveCount = view.players.filter((p) => p.alive).length;
-  const secs = Math.ceil(view.phaseRemainingMs / 1000);
   const stageLabel =
     view.stage === 'hex_drop'
       ? locale === 'en'
@@ -486,7 +561,7 @@ export function KnockoutArena3DStage({
                 size="sm"
                 disabled={me.dashCooldownMs > 0}
                 onPointerDown={() => {
-                  sfx.hit(true);
+                  sfx.dash();
                   queuedDashRef.current = true;
                 }}
               >

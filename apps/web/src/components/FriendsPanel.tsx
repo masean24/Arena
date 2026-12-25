@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@arenaverse/db/client';
 import type { FriendshipRecord } from '@arenaverse/db';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
@@ -50,7 +51,8 @@ export function FriendsPanel({
   onCreateInviteRoom,
   onToast,
 }: FriendsPanelProps) {
-  const { playerId, nickname, avatar, tier, email, supabaseEnabled, signOutAccount, t } = useSession();
+  const router = useRouter();
+  const { playerId, username, nickname, avatar, tier, email, supabaseEnabled, signOutAccount, t } = useSession();
 
   const [friends, setFriends] = useState<FriendshipRecord[]>([]);
   const [pending, setPending] = useState<FriendshipRecord[]>([]);
@@ -111,19 +113,19 @@ export function FriendsPanel({
 
   const handleAddFriend = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = searchQuery.trim().toLowerCase();
+    const clean = searchQuery.trim().replace(/^@/, '').toLowerCase();
     if (!clean) return;
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
     setBusy(true);
     try {
-      const { data: target } = await supabase
+      const { data: target, error: lookupErr } = await supabase
         .from('profiles')
         .select('id, username')
         .eq('username', clean)
         .maybeSingle();
-      if (!target || target.id === playerId) {
+      if (lookupErr || !target || target.id === playerId) {
         sfx.error();
         onToast(t('friends.notFound'));
         return;
@@ -135,7 +137,7 @@ export function FriendsPanel({
       });
       if (error) {
         sfx.error();
-        onToast(t('account.errorGeneric'));
+        onToast(error.code === '23505' ? t('friends.duplicateRequest') : t('account.errorGeneric'));
         return;
       }
       sfx.join();
@@ -150,10 +152,15 @@ export function FriendsPanel({
   const handleAccept = async (id: number) => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    await supabase
+    const { error } = await supabase
       .from('friendships')
       .update({ status: 'accepted', updated_at: new Date().toISOString() })
       .eq('id', id);
+    if (error) {
+      sfx.error();
+      onToast(t('account.errorGeneric'));
+      return;
+    }
     sfx.join();
     await loadFriends();
   };
@@ -161,11 +168,16 @@ export function FriendsPanel({
   const handleDelete = async (id: number) => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    await supabase.from('friendships').delete().eq('id', id);
+    const { error } = await supabase.from('friendships').delete().eq('id', id);
+    if (error) {
+      sfx.error();
+      onToast(t('account.errorGeneric'));
+      return;
+    }
     await loadFriends();
   };
 
-  const handleCreateAndCopyInvite = async () => {
+  const handleCreateAndCopyInvite = async (friendId?: string) => {
     setBusy(true);
     try {
       const code = await onCreateInviteRoom();
@@ -176,16 +188,30 @@ export function FriendsPanel({
       } catch {
         // Ignore clipboard errors in headless mode
       }
+      if (friendId && tier === 'user' && supabaseEnabled) {
+        const supabase = getSupabaseBrowserClient();
+        if (supabase) {
+          await supabase.from('room_invites').insert({
+            sender_id: playerId,
+            recipient_id: friendId,
+            room_code: code,
+            game_id: 'warmup-blitz',
+            status: 'pending',
+          });
+        }
+      }
       sfx.join();
       onToast(t('friends.inviteCopied'));
+      router.push(`/room/${code}`);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleCopyMyId = async () => {
+  const handleCopyIdentity = async () => {
+    const val = username ? `@${username}` : playerId;
     try {
-      await navigator.clipboard.writeText(playerId);
+      await navigator.clipboard.writeText(val);
     } catch {
       // Ignore clipboard errors
     }
@@ -220,6 +246,11 @@ export function FriendsPanel({
                 {tier === 'user' ? t('nav.accountUser') : t('nav.accountGuest')}
               </span>
             </div>
+            {username && (
+              <div style={{ fontSize: '0.82rem', color: 'var(--av-cyan)', fontWeight: 700, marginTop: 2 }}>
+                {t('friends.yourUsername')}: @{username}
+              </div>
+            )}
             <p style={{ margin: '4px 0 0', color: 'var(--av-text-muted)', fontSize: '0.86rem', lineHeight: 1.45 }}>
               {tier === 'user' && email
                 ? t('account.signedInAs', { email })
@@ -258,7 +289,7 @@ export function FriendsPanel({
               variant="cyan"
               size="sm"
               disabled={busy}
-              onClick={handleCreateAndCopyInvite}
+              onClick={() => handleCreateAndCopyInvite()}
             >
               <Link2 size={15} />
               {t('friends.createAndCopy')}
@@ -267,10 +298,10 @@ export function FriendsPanel({
               id="friends-copy-id-btn"
               variant="secondary"
               size="sm"
-              onClick={handleCopyMyId}
+              onClick={handleCopyIdentity}
             >
               <Copy size={14} />
-              {t('friends.copyMyId')}
+              {username ? t('friends.copyUsername') : t('friends.copyMyId')}
             </ArcadeButton>
           </div>
         </div>
@@ -345,7 +376,12 @@ export function FriendsPanel({
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        <ArcadeButton variant="cyan" size="sm" onClick={handleCreateAndCopyInvite}>
+                        <ArcadeButton
+                          variant="cyan"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => handleCreateAndCopyInvite(item.friend.id)}
+                        >
                           {t('friends.inviteRoom')}
                         </ArcadeButton>
                         <ArcadeButton

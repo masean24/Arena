@@ -31,6 +31,7 @@ export interface EdgeStatus {
 interface SessionContextValue {
   ready: boolean;
   playerId: string;
+  username: string | null;
   nickname: string;
   avatar: AvatarConfig;
   avatarSerialized: string;
@@ -64,9 +65,24 @@ function makeDefaultNickname(): string {
   return `Player${num}`;
 }
 
+function isJwtExpiredOrSoon(jwt: string, bufferSeconds = 300): boolean {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length !== 3) return true;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== 'number') return true;
+    return payload.exp <= Math.floor(Date.now() / 1000) + bufferSeconds;
+  } catch {
+    return true;
+  }
+}
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [playerId, setPlayerId] = useState('g_pending');
+  const [username, setUsername] = useState<string | null>(null);
   const [nickname, setNickname] = useState('Player');
   const [avatar, setAvatar] = useState<AvatarConfig>(DEFAULT_AVATAR);
   const [locale, setLocaleState] = useState<SupportedLocale>(BRAND.defaultLocale);
@@ -80,6 +96,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const nicknameRef = useRef(nickname);
   const avatarRef = useRef(avatar);
   const localeRef = useRef(locale);
+  const syncedUserIdRef = useRef<string | null>(null);
   nicknameRef.current = nickname;
   avatarRef.current = avatar;
   localeRef.current = locale;
@@ -120,6 +137,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setPlayerId(data.playerId);
         setNickname(data.nickname);
         setTier('guest');
+        setUsername(null);
         const nextGuest: StoredProfile = {
           playerId: data.playerId,
           nickname: data.nickname,
@@ -137,38 +155,52 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [persist],
   );
 
-  const syncSupabaseProfile = useCallback(
-    async (userId: string, nick: string, av: AvatarConfig, loc: SupportedLocale) => {
+  /**
+   * Loads existing Supabase cloud profile into state WITHOUT overwriting it.
+   * Only inserts a brand-new profile row when none exists yet (preserving Guest nickname & avatar).
+   */
+  const loadOrCreateSupabaseProfile = useCallback(
+    async (userId: string, fallbackNick: string, fallbackAvatar: AvatarConfig, fallbackLocale: SupportedLocale) => {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return;
-      const safeUsernameBase = nick.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16) || 'player';
-      const username = `${safeUsernameBase}_${userId.replace(/-/g, '').slice(0, 6)}`;
       try {
-        const { data: existing } = await supabase
+        const { data: existing, error } = await supabase
           .from('profiles')
-          .select('id, nickname, avatar_config, locale')
+          .select('id, username, nickname, avatar_config, locale')
           .eq('id', userId)
           .maybeSingle();
 
-        if (!existing) {
-          await supabase.from('profiles').insert({
-            id: userId,
-            username,
-            nickname: sanitizeNickname(nick, 'Player'),
-            avatar_config: av,
-            locale: loc,
-          });
-        } else {
-          await supabase
-            .from('profiles')
-            .update({
-              nickname: sanitizeNickname(nick, existing.nickname || 'Player'),
-              avatar_config: av,
-              locale: loc,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', userId);
+        if (error) return;
+
+        if (existing) {
+          const parsedAvatar =
+            existing.avatar_config && typeof existing.avatar_config === 'object'
+              ? parseAvatar(JSON.stringify(existing.avatar_config))
+              : fallbackAvatar;
+          setUsername(typeof existing.username === 'string' ? existing.username : null);
+          setNickname(sanitizeNickname(existing.nickname || fallbackNick, 'Player'));
+          setAvatar(parsedAvatar);
+          if (existing.locale === 'en' || existing.locale === 'id') {
+            setLocaleState(existing.locale);
+          }
+          return;
         }
+
+        const safeNick = sanitizeNickname(fallbackNick, 'Player');
+        const safeBase = safeNick.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16) || 'player';
+        const generatedUsername = `${safeBase}_${userId.replace(/-/g, '').slice(0, 6)}`;
+        const { data: inserted } = await supabase
+          .from('profiles')
+          .insert({
+            id: userId,
+            username: generatedUsername,
+            nickname: safeNick,
+            avatar_config: fallbackAvatar,
+            locale: fallbackLocale,
+          })
+          .select('username')
+          .maybeSingle();
+        setUsername((inserted?.username as string | undefined) ?? generatedUsername);
       } catch {
         // Non-fatal if profile table hasn't been migrated yet
       }
@@ -188,7 +220,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             nickname: sanitizeNickname(obj.nickname, 'Player'),
             avatar: obj.avatar ? parseAvatar(JSON.stringify(obj.avatar)) : DEFAULT_AVATAR,
             locale: obj.locale === 'en' ? 'en' : 'id',
-            token: typeof obj.token === 'string' ? obj.token : undefined,
+            token: typeof obj.token === 'string' && !isJwtExpiredOrSoon(obj.token) ? obj.token : undefined,
           };
         }
       }
@@ -222,21 +254,29 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (configured) {
       const supabase = getSupabaseBrowserClient();
       if (supabase) {
-        const applySession = (session: { access_token: string; user: { id: string; email?: string | null } } | null) => {
+        const applySession = (
+          event: string,
+          session: { access_token: string; user: { id: string; email?: string | null } } | null,
+        ) => {
           if (session?.user) {
             setTier('user');
             setEmail(session.user.email ?? null);
             setPlayerId(session.user.id);
             setToken(session.access_token);
-            syncSupabaseProfile(
-              session.user.id,
-              nicknameRef.current,
-              avatarRef.current,
-              localeRef.current,
-            ).catch(() => undefined);
+            if (event !== 'TOKEN_REFRESHED' && syncedUserIdRef.current !== session.user.id) {
+              syncedUserIdRef.current = session.user.id;
+              loadOrCreateSupabaseProfile(
+                session.user.id,
+                nicknameRef.current,
+                avatarRef.current,
+                localeRef.current,
+              ).catch(() => undefined);
+            }
           } else {
+            syncedUserIdRef.current = null;
             setTier('guest');
             setEmail(null);
+            setUsername(null);
             const g = guestProfileRef.current;
             if (g) {
               setPlayerId(g.playerId);
@@ -247,11 +287,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           }
         };
 
-        supabase.auth.getSession().then(({ data }) => {
-          if (data.session) applySession(data.session);
-        });
-        const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-          applySession(nextSession);
+        const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+          applySession(event, nextSession);
         });
         unsubscribe = () => sub.subscription.unsubscribe();
       }
@@ -263,13 +300,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       window.clearInterval(interval);
       unsubscribe?.();
     };
-  }, [persist, refreshHealth, syncSupabaseProfile]);
+  }, [loadOrCreateSupabaseProfile, persist, refreshHealth]);
 
   const setLocale = useCallback(
     (nextLocale: SupportedLocale) => {
       setLocaleState(nextLocale);
       if (tier === 'user') {
-        syncSupabaseProfile(playerId, nickname, avatar, nextLocale).catch(() => undefined);
+        const supabase = getSupabaseBrowserClient();
+        if (supabase) {
+          supabase
+            .from('profiles')
+            .update({ locale: nextLocale, updated_at: new Date().toISOString() })
+            .eq('id', playerId)
+            .then(() => undefined, () => undefined);
+          supabase.auth.updateUser({ data: { locale: nextLocale } }).catch(() => undefined);
+        }
         return;
       }
       const nextGuest: StoredProfile = {
@@ -285,7 +330,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         mintGuestToken(playerId, nickname, avatar, nextLocale).catch(() => undefined);
       }
     },
-    [avatar, mintGuestToken, nickname, persist, playerId, syncSupabaseProfile, tier, token],
+    [avatar, mintGuestToken, nickname, persist, playerId, tier, token],
   );
 
   const updateProfile = useCallback(
@@ -294,7 +339,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setNickname(clean);
       setAvatar(nextAvatar);
       if (tier === 'user') {
-        await syncSupabaseProfile(playerId, clean, nextAvatar, locale);
+        const supabase = getSupabaseBrowserClient();
+        if (supabase) {
+          await supabase
+            .from('profiles')
+            .update({
+              nickname: clean,
+              avatar_config: nextAvatar,
+              locale,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', playerId);
+          await supabase.auth.updateUser({
+            data: { nickname: clean, avatar_config: nextAvatar, locale },
+          });
+        }
         return;
       }
       const nextGuest: StoredProfile = {
@@ -308,7 +367,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       persist(nextGuest);
       await mintGuestToken(playerId, clean, nextAvatar, locale);
     },
-    [locale, mintGuestToken, nickname, persist, playerId, syncSupabaseProfile, tier, token],
+    [locale, mintGuestToken, nickname, persist, playerId, tier, token],
   );
 
   const ensureToken = useCallback(async (): Promise<string> => {
@@ -321,9 +380,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           return data.session.access_token;
         }
       }
-      if (token) return token;
+      if (token && !isJwtExpiredOrSoon(token, 60)) return token;
     }
-    if (token) return token;
+    if (token && !isJwtExpiredOrSoon(token, 300)) return token;
     const minted = await mintGuestToken(playerId, nickname, avatar, locale);
     if (minted) return minted;
     throw new Error('REALTIME_UNAVAILABLE');
@@ -337,7 +396,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.signInWithOtp({
       email: cleanEmail,
       options: {
-        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        emailRedirectTo: typeof window !== 'undefined' ? window.location.href : undefined,
         data: {
           nickname: nicknameRef.current,
           avatar_config: avatarRef.current,
@@ -355,7 +414,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
+        redirectTo: typeof window !== 'undefined' ? window.location.href : undefined,
       },
     });
     if (error) return { ok: false, error: error.message };
@@ -367,8 +426,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    syncedUserIdRef.current = null;
     setTier('guest');
     setEmail(null);
+    setUsername(null);
     const g = guestProfileRef.current;
     if (g) {
       setPlayerId(g.playerId);
@@ -389,6 +450,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       ready,
       playerId,
+      username,
       nickname,
       avatar,
       avatarSerialized: serializeAvatar(avatar),
@@ -426,6 +488,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       tier,
       token,
       updateProfile,
+      username,
     ],
   );
 

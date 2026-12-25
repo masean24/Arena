@@ -6,6 +6,7 @@ import {
   BRAND,
   GAMES_CATALOG,
   getGameById,
+  sanitizeNickname,
 } from '@arenaverse/config';
 import {
   type BotDifficulty,
@@ -74,12 +75,13 @@ export default function PartyRoomPage({
   const [pttActive, setPttActive] = useState(false);
   const [speakingMap, setSpeakingMap] = useState<Record<string, boolean>>({});
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [rankedNowMs, setRankedNowMs] = useState<number>(() => Date.now());
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTokenRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const intentionallyLeavingRef = useRef(false);
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatLogRef = useRef<HTMLDivElement | null>(null);
   const voiceRef = useRef<WebRtcMeshVoiceTransport | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -260,15 +262,23 @@ export default function PartyRoomPage({
   }, [code, ready]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatLogRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [room?.chat.length]);
 
-  // Spacebar Push-to-Talk when voice joined & not typing in an input
+  useEffect(() => {
+    if (!room?.rankedCountdownEndsAt || room.status === 'playing') return;
+    setRankedNowMs(Date.now());
+    const iv = window.setInterval(() => setRankedNowMs(Date.now()), 250);
+    return () => window.clearInterval(iv);
+  }, [room?.rankedCountdownEndsAt, room?.status]);
+
+  // KeyV Push-to-Talk when voice joined & not typing in an input (avoids colliding with Space jump in 3D games)
   useEffect(() => {
     if (!voiceJoined) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (e.code === 'Space' && tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.repeat) {
+      if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey && !e.altKey && tag !== 'INPUT' && tag !== 'TEXTAREA' && !e.repeat) {
         e.preventDefault();
         setPttActive(true);
         voiceRef.current?.setMuted(false);
@@ -276,7 +286,7 @@ export default function PartyRoomPage({
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && pttActive) {
+      if (e.code === 'KeyV' && pttActive) {
         setPttActive(false);
         voiceRef.current?.setMuted(voiceMuted);
         sendWs({ type: 'VOICE_MUTE', muted: voiceMuted });
@@ -495,7 +505,7 @@ export default function PartyRoomPage({
                     onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
                     onExit={isHost ? () => sendWs({ type: 'STOP_MATCH' }) : undefined}
                   />
-                  {isHost && gameView.phase !== 'finished' && (
+                  {isHost && room.mode !== 'ranked' && gameView.phase !== 'finished' && (
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                       <ArcadeButton variant="secondary" size="sm" onClick={() => sendWs({ type: 'STOP_MATCH' })}>
                         <Square size={14} />
@@ -506,16 +516,43 @@ export default function PartyRoomPage({
                 </>
               ) : gameView && gameView.phase === 'finished' ? (
                 <>
-                  <GameStageRenderer
-                    gameId={room.gameId}
-                    view={gameView}
-                    locale={locale}
-                    isSpectator={isSpectator}
-                    onAction={() => undefined}
-                    onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
-                    onExit={() => setGameView(null)}
-                    exitLabel={t('blitz.backRoom')}
-                  />
+                  {Array.isArray((gameView as { players?: unknown[] }).players) ? (
+                    <GameStageRenderer
+                      gameId={room.gameId}
+                      view={gameView}
+                      locale={locale}
+                      isSpectator={isSpectator}
+                      onAction={() => undefined}
+                      onReplay={isHost && room.mode !== 'ranked' ? () => sendWs({ type: 'START_MATCH' }) : undefined}
+                      onExit={() => setGameView(null)}
+                      exitLabel={t('blitz.backRoom')}
+                    />
+                  ) : (
+                    <div className="av-blitz-stage">
+                      <div style={{ textAlign: 'center', padding: '10px 0 6px' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--av-amber)', fontWeight: 700, marginBottom: 6 }}>
+                          <Trophy size={22} />
+                          <span>{t('blitz.roundOver')}</span>
+                        </div>
+                        <h2 style={{ margin: 0, fontFamily: 'var(--av-font-display)', fontSize: '1.65rem' }}>
+                          {t('blitz.winner')}: {room.lastOutcome?.rankings?.[0]?.nickname ?? '-'}
+                        </h2>
+                      </div>
+                      <div className="av-podium-list">
+                        {(room.lastOutcome?.rankings ?? []).map((r) => (
+                          <div key={r.playerId} className="av-podium-row" data-rank={r.rank}>
+                            <span style={{ fontWeight: 700 }}>#{r.rank} {r.nickname}</span>
+                            <span className="tabular" style={{ fontWeight: 800 }}>{r.score}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+                        <ArcadeButton variant="secondary" onClick={() => setGameView(null)}>
+                          {t('blitz.backRoom')}
+                        </ArcadeButton>
+                      </div>
+                    </div>
+                  )}
                   {Array.isArray(room.lastOutcome?.matchSummary?.mmrChanges) && (
                     <div className="av-mmr-strip">
                       <strong style={{ fontSize: '0.82rem', color: 'var(--av-amber)', marginRight: 6 }}>
@@ -552,7 +589,13 @@ export default function PartyRoomPage({
                   {room.mode === 'ranked' && (
                     <div className="av-ranked-banner">
                       <Trophy size={16} color="#ff9f1c" />
-                      <span>{t('room.rankedNoBotsBanner')}</span>
+                      <span>
+                        {room.rankedCountdownEndsAt && room.rankedCountdownEndsAt > rankedNowMs
+                          ? t('room.rankedCountdown', {
+                              sec: Math.max(1, Math.ceil((room.rankedCountdownEndsAt - rankedNowMs) / 1000)),
+                            })
+                          : t('room.rankedNoBotsBanner')}
+                      </span>
                     </div>
                   )}
 
@@ -650,7 +693,7 @@ export default function PartyRoomPage({
                               </span>
                             )}
                           </div>
-                          {isHost && !isSelf && (
+                          {isHost && room.mode !== 'ranked' && !isSelf && (
                             <button
                               type="button"
                               className="av-btn-ghost"
@@ -789,7 +832,7 @@ export default function PartyRoomPage({
 
               {drawerTab === 'chat' ? (
                 <>
-                  <div className="av-chat-log" id="room-chat-log">
+                  <div className="av-chat-log" id="room-chat-log" ref={chatLogRef}>
                     {room.chat.length === 0 ? (
                       <p style={{ textAlign: 'center', color: 'var(--av-text-dim)', fontSize: '0.84rem', marginTop: 28 }}>
                         {t('room.emptyChat')}
@@ -802,7 +845,6 @@ export default function PartyRoomPage({
                         </div>
                       ))
                     )}
-                    <div ref={chatEndRef} />
                   </div>
 
                   <div className="av-emote-bar" aria-label={t('room.quickEmote')}>
@@ -960,7 +1002,7 @@ export default function PartyRoomPage({
         onSaved={(newNick, newAvatar) => {
           sendWs({
             type: 'UPDATE_PROFILE',
-            nickname: newNick,
+            nickname: sanitizeNickname(newNick, nickname),
             avatarConfig: JSON.stringify(newAvatar),
           });
         }}

@@ -4,6 +4,7 @@ import { SessionProvider } from '@/lib/session';
 import './globals.css';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
   title: `${BRAND.name} — ${BRAND.tagline.id}`,
   description:
     'Platform game web terpadu: card game, board game, party game, dan game 3D. Main solo melawan bot atau mabar multiplayer via kode room & room publik.',

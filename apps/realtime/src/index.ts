@@ -40,13 +40,28 @@ const RankedMatchSchema = z.object({
 function corsHeaders(req: Request, env: Env): Headers {
   const origin = req.headers.get('Origin') ?? '';
   const allowed = env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+  const allowLocalhost = allowed.some(
+    (entry) => entry === '*' || entry.includes('localhost') || entry.includes('127.0.0.1'),
+  );
+  let isLocalOrigin = false;
+  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+    try {
+      const parsedOrigin = new URL(origin);
+      isLocalOrigin =
+        parsedOrigin.protocol === 'http:' &&
+        (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1');
+    } catch {
+      isLocalOrigin = false;
+    }
+  }
   const allowOrigin =
-    allowed.includes('*') || allowed.includes(origin) || origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')
+    allowed.includes('*') || allowed.includes(origin) || (allowLocalhost && isLocalOrigin)
       ? origin || '*'
       : allowed[0] ?? '*';
 
   const headers = new Headers();
   headers.set('Access-Control-Allow-Origin', allowOrigin);
+  headers.set('Vary', 'Origin');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   headers.set('Access-Control-Max-Age', '86400');

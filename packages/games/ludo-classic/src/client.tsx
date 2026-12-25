@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
 import { Dices, Trophy } from 'lucide-react';
 import {
@@ -43,10 +43,10 @@ const OUTER_COORDS: [number, number][] = [
 ];
 
 const HOME_LANES: Record<LudoColor, [number, number][]> = {
-  coral: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7], [6, 7]],
-  cyan: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6]],
-  amber: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]],
-  emerald: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9], [7, 8]],
+  coral: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+  cyan: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+  amber: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+  emerald: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
 };
 
 const YARD_SLOTS: Record<LudoColor, [number, number][]> = {
@@ -124,6 +124,26 @@ export function LudoClassicStage({
   const isMyTurn = !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
   const activePlayer = view.players.find((p) => p.playerId === view.currentTurnPlayerId);
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
+  const victoryPlayedRef = useRef(false);
+  const prevEventRef = useRef(view.lastEvent);
+
+  useEffect(() => {
+    if (view.phase === 'finished' && !victoryPlayedRef.current) {
+      victoryPlayedRef.current = true;
+      sfx.victory();
+    } else if (view.phase !== 'finished') {
+      victoryPlayedRef.current = false;
+    }
+  }, [view.phase]);
+
+  useEffect(() => {
+    if (view.lastEvent !== prevEventRef.current) {
+      prevEventRef.current = view.lastEvent;
+      if (/memakan|captured/i.test(view.lastEvent)) {
+        sfx.capture();
+      }
+    }
+  }, [view.lastEvent]);
 
   if (view.phase === 'finished' && view.outcome) {
     return (
@@ -196,11 +216,19 @@ export function LudoClassicStage({
     }),
   );
 
+  const sortedTokens = [...tokenRenderList].sort((a, b) => Number(a.isLegal) - Number(b.isLegal));
+
   const cell = 32;
   const boardPx = 15 * cell;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
+      {isSpectator && (
+        <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
+          {locale === 'en' ? 'Spectating match' : 'Menonton pertandingan'}
+        </span>
+      )}
+
       {/* Player summary strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8, width: '100%' }}>
         {view.players.map((p) => {
@@ -346,8 +374,8 @@ export function LudoClassicStage({
           <polygon points={`${6 * cell},${9 * cell} ${7.5 * cell},${7.5 * cell} ${9 * cell},${9 * cell}`} fill={HEX.emerald} fillOpacity="0.85" />
           <circle cx={7.5 * cell} cy={7.5 * cell} r="14" fill="#0A0E17" stroke="#FFFFFF" strokeWidth="2" />
 
-          {/* Pawn Tokens */}
-          {tokenRenderList.map((t) => {
+          {/* Pawn Tokens (non-legal first, legal on top with larger hit target) */}
+          {sortedTokens.map((t) => {
             const cx = (t.gx + 0.5) * cell;
             const cy = (t.gy + 0.5) * cell;
             return (
@@ -360,6 +388,9 @@ export function LudoClassicStage({
                   onAction({ type: 'MOVE_TOKEN', tokenIndex: t.tokenIdx });
                 }}
               >
+                {t.isLegal && (
+                  <circle cx={cx} cy={cy} r="18" fill="transparent" />
+                )}
                 {t.isLegal && (
                   <circle
                     cx={cx}

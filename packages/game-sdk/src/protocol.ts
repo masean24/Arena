@@ -102,6 +102,7 @@ export interface RoomSnapshot {
   spectators: RoomSpectator[];
   chat: RoomChatMessage[];
   lastOutcome: GameOutcome | null;
+  rankedCountdownEndsAt?: number | null;
 }
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
@@ -158,7 +159,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('UPDATE_PROFILE'),
     nickname: z.string().min(2).max(18),
-    avatarConfig: z.string().min(2).max(300),
+    avatarConfig: z.string().min(2).max(400),
   }),
   z.object({
     type: z.literal('VOICE_JOIN'),

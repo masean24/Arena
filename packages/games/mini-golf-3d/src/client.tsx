@@ -235,23 +235,24 @@ function GolfScene({
         </mesh>
       </group>
 
-      {/* Balls (Own ball solid, opponents translucent ghost) */}
+      {/* Balls (Own ball solid, opponents translucent ghost; spectators see all solid) */}
       {view.players.map((p) => {
         if (p.sunk) return null;
         const isSelf = p.playerId === view.myPlayerId;
+        const isSolid = isSelf || !view.myPlayerId;
         return (
           <mesh
             key={p.playerId}
             position={[p.x, GOLF_BALL_RADIUS + 0.01, p.z]}
-            castShadow={isSelf}
+            castShadow={isSolid}
           >
             <sphereGeometry args={[GOLF_BALL_RADIUS, 20, 20]} />
             <meshStandardMaterial
               color={p.ballColor}
               roughness={0.22}
               metalness={0.1}
-              transparent={!isSelf}
-              opacity={isSelf ? 1 : 0.42}
+              transparent={!isSolid}
+              opacity={isSolid ? 1 : 0.42}
             />
           </mesh>
         );
@@ -323,11 +324,32 @@ function FallbackGolf2D({ view, aim }: { view: MiniGolfPlayerView; aim: AimState
       )}
       {view.players.map((p) => {
         if (p.sunk) return null;
-        const isSelf = p.playerId === view.myPlayerId;
-        return <circle key={p.playerId} cx={p.x} cy={p.z} r={GOLF_BALL_RADIUS} fill={p.ballColor} opacity={isSelf ? 1 : 0.45} stroke="#0a0e17" strokeWidth="0.06" />;
+        const isSolid = p.playerId === view.myPlayerId || !view.myPlayerId;
+        return (
+          <circle
+            key={p.playerId}
+            cx={p.x}
+            cy={p.z}
+            r={GOLF_BALL_RADIUS}
+            fill={p.ballColor}
+            opacity={isSolid ? 1 : 0.45}
+            stroke="#0a0e17"
+            strokeWidth="0.06"
+          />
+        );
       })}
     </svg>
   );
+}
+
+function getParCallout(strokes: number, par: number): string {
+  if (strokes <= 1) return 'Hole-in-One!';
+  const diff = strokes - par;
+  if (diff <= -2) return 'Eagle';
+  if (diff === -1) return 'Birdie';
+  if (diff === 0) return 'Par';
+  if (diff === 1) return 'Bogey';
+  return `+${diff}`;
 }
 
 export interface MiniGolf3DStageProps {
@@ -355,6 +377,16 @@ export function MiniGolf3DStage({
   const dragStartRef = useRef<[number, number] | null>(null);
   const [webglSupported, setWebglSupported] = useState(true);
 
+  const me = view.players.find((p) => p.playerId === view.myPlayerId);
+  const canPutt = !isSpectator && view.phase === 'playing_hole' && Boolean(me && !me.sunk && !me.moving);
+  const secs = Math.ceil(view.phaseRemainingMs / 1000);
+  const effectiveSpectator = isSpectator || !view.myPlayerId;
+
+  const victoryPlayedRef = useRef(false);
+  const prevHoleRef = useRef(view.holeIndex);
+  const prevSunkRef = useRef(Boolean(me?.sunk));
+  const prevHazardAtRef = useRef(me?.lastHazardAt ?? -1);
+
   useEffect(() => {
     try {
       const c = document.createElement('canvas');
@@ -364,9 +396,34 @@ export function MiniGolf3DStage({
     }
   }, []);
 
-  const me = view.players.find((p) => p.playerId === view.myPlayerId);
-  const canPutt = !isSpectator && view.phase === 'playing_hole' && Boolean(me && !me.sunk && !me.moving);
-  const secs = Math.ceil(view.phaseRemainingMs / 1000);
+  useEffect(() => {
+    if (view.phase === 'finished' && !victoryPlayedRef.current) {
+      victoryPlayedRef.current = true;
+      sfx.victory();
+    } else if (view.phase !== 'finished') {
+      victoryPlayedRef.current = false;
+    }
+  }, [view.phase]);
+
+  useEffect(() => {
+    if (view.holeIndex !== prevHoleRef.current) {
+      prevHoleRef.current = view.holeIndex;
+      prevSunkRef.current = Boolean(me?.sunk);
+      prevHazardAtRef.current = me?.lastHazardAt ?? -1;
+      return;
+    }
+    const nowSunk = Boolean(me?.sunk);
+    if (view.phase === 'playing_hole' && !prevSunkRef.current && nowSunk) {
+      sfx.sink();
+    }
+    prevSunkRef.current = nowSunk;
+
+    const hazardAt = me?.lastHazardAt ?? -1;
+    if (view.phase === 'playing_hole' && hazardAt > prevHazardAtRef.current) {
+      sfx.splash();
+    }
+    prevHazardAtRef.current = hazardAt;
+  }, [me?.lastHazardAt, me?.sunk, view.holeIndex, view.phase]);
 
   if (view.phase === 'finished' && view.outcome) {
     return (
@@ -419,7 +476,7 @@ export function MiniGolf3DStage({
     if (!canPutt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStartRef.current = [e.clientX, e.clientY];
-    setAim({ active: true, angleRad: -Math.PI / 2 + yawOffset, power: 0.1 });
+    setAim({ active: true, angleRad: -Math.PI / 2 - yawOffset, power: 0.1 });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -431,7 +488,7 @@ export function MiniGolf3DStage({
     const power = Math.max(0.08, Math.min(1, dist / 140));
     const screenAngle = Math.atan2(dy, dx);
     // Align drag angle with current camera yaw
-    const worldAngle = cameraMode === 'overhead' ? screenAngle : screenAngle + yawOffset;
+    const worldAngle = cameraMode === 'overhead' ? screenAngle : screenAngle - yawOffset;
     setAim({ active: true, angleRad: worldAngle, power });
   };
 
@@ -445,8 +502,19 @@ export function MiniGolf3DStage({
     setAim((prev) => ({ ...prev, active: false, power: 0 }));
   };
 
+  const playerScore = (p: MiniGolfPlayerView['players'][number]) =>
+    view.phase === 'hole_summary' ? p.totalStrokes : p.totalStrokes + p.strokesOnHole;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {effectiveSpectator && (
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
+            {locale === 'en' ? 'Spectating match' : 'Menonton pertandingan'}
+          </span>
+        </div>
+      )}
+
       {/* Top HUD */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '10px 14px', borderRadius: 14, background: '#0e1422', border: '1px solid var(--av-border-strong)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -532,11 +600,22 @@ export function MiniGolf3DStage({
           </div>
         )}
 
+        {view.phase === 'playing_hole' && me?.sunk && (
+          <div style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '6px 14px', borderRadius: 999, background: 'rgba(16, 217, 160, 0.22)', border: '1px solid #10D9A0', color: '#E6FFF7', fontSize: '0.82rem', fontWeight: 800, pointerEvents: 'none', whiteSpace: 'nowrap' }}>
+            {getParCallout(me.strokesOnHole, view.course.par)} · {me.strokesOnHole} {locale === 'en' ? 'strokes' : 'pukulan'}
+          </div>
+        )}
+
         {view.phase === 'hole_summary' && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(10,14,23,0.78)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <div style={{ fontFamily: 'var(--av-font-display)', fontSize: '1.6rem', fontWeight: 800, color: 'var(--av-amber)' }}>
               {locale === 'en' ? `Hole ${view.holeIndex + 1} Complete!` : `Hole ${view.holeIndex + 1} Selesai!`}
             </div>
+            {me && (
+              <div className="av-mini-pill av-mini-pill-amber" style={{ fontSize: '0.86rem', padding: '5px 12px' }}>
+                {getParCallout(me.strokesOnHole, view.course.par)} · {me.strokesOnHole} {locale === 'en' ? 'strokes' : 'pukulan'}
+              </div>
+            )}
             <span style={{ fontSize: '0.88rem', color: 'var(--av-text-muted)' }}>
               {locale === 'en' ? 'Next tee loading...' : 'Menuju lintasan berikutnya...'}
             </span>
@@ -547,7 +626,7 @@ export function MiniGolf3DStage({
       {/* Live Scorecard */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
         {[...view.players]
-          .sort((a, b) => (a.totalStrokes + a.strokesOnHole) - (b.totalStrokes + b.strokesOnHole))
+          .sort((a, b) => playerScore(a) - playerScore(b))
           .map((p) => (
             <div key={p.playerId} className="av-podium-row" style={{ padding: '7px 10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -557,7 +636,9 @@ export function MiniGolf3DStage({
                 </span>
               </div>
               <span className="tabular" style={{ fontSize: '0.8rem', fontWeight: 800 }}>
-                {p.strokesOnHole} / {p.totalStrokes}
+                {view.phase === 'hole_summary'
+                  ? p.totalStrokes
+                  : `${p.strokesOnHole} / ${playerScore(p)}`}
               </span>
             </div>
           ))}

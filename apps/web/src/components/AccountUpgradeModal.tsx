@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
 import { CheckCircle2, Mail, ShieldCheck, X } from 'lucide-react';
 import { useSession } from '@/lib/session';
@@ -26,6 +26,14 @@ export function AccountUpgradeModal({ open, onClose }: AccountUpgradeModalProps)
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setSent(false);
+      setErrorMsg(null);
+      setSubmitting(false);
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -98,7 +106,12 @@ export function AccountUpgradeModal({ open, onClose }: AccountUpgradeModalProps)
           </div>
         </div>
 
-        {!supabaseEnabled ? (
+        {tier === 'user' ? (
+          <div className="av-info-box av-info-box-emerald">
+            <CheckCircle2 size={18} />
+            <span>{t('account.alreadyConnected')}</span>
+          </div>
+        ) : !supabaseEnabled ? (
           <div className="av-info-box" id="account-supabase-unconfigured">
             <strong>{t('account.notConfiguredTitle')}</strong>
             <p style={{ margin: '6px 0 0', fontSize: '0.84rem', lineHeight: 1.5 }}>

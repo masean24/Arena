@@ -13,7 +13,7 @@ export type LudoColor = (typeof LUDO_COLORS)[number];
 
 export const LUDO_START_OFFSETS = [0, 13, 26, 39] as const;
 export const LUDO_SAFE_TILES = new Set<number>([0, 8, 13, 21, 26, 34, 39, 47]);
-export const LUDO_FINISH_PROGRESS = 57;
+export const LUDO_FINISH_PROGRESS = 56;
 
 export interface LudoPlayerState {
   playerId: string;
@@ -23,7 +23,7 @@ export interface LudoPlayerState {
   botDifficulty?: BotDifficulty;
   color: LudoColor;
   startOffset: number;
-  /** -1 = yard base, 0..50 = shared outer track, 51..56 = private home stretch, 57 = finished */
+  /** -1 = yard base, 0..50 = shared outer track, 51..55 = 5 home-stretch tiles, 56 = center finish triangle */
   tokens: [number, number, number, number];
 }
 
@@ -37,6 +37,7 @@ export interface LudoState {
   diceValue: number | null;
   consecutiveSixes: number;
   turnRemainingMs: number;
+  turnEndsAt: number;
   passPauseMs: number;
   winnerId: string | null;
   lastEvent: string;
@@ -157,6 +158,7 @@ export function createLudoDefinition(
         diceValue: null,
         consecutiveSixes: 0,
         turnRemainingMs: TURN_MS,
+        turnEndsAt: nowMs + TURN_MS,
         passPauseMs: 0,
         winnerId: null,
         lastEvent: config.locale === 'en' ? 'Roll the dice to begin!' : 'Lempar dadu untuk mulai!',
@@ -214,6 +216,7 @@ export function createLudoDefinition(
             turnSubPhase: 'passing',
             passPauseMs: PASS_PAUSE_MS,
             turnRemainingMs: TURN_MS,
+            turnEndsAt: nowMs + TURN_MS,
             lastEvent: isEn
               ? `${me.nickname} rolled three 6s — turn forfeited!`
               : `${me.nickname} dapat 6 tiga kali — giliran batal!`,
@@ -231,6 +234,7 @@ export function createLudoDefinition(
             turnSubPhase: 'passing',
             passPauseMs: PASS_PAUSE_MS,
             turnRemainingMs: TURN_MS,
+            turnEndsAt: nowMs + TURN_MS,
             lastEvent: isEn
               ? `${me.nickname} rolled ${dice} (no moves)`
               : `${me.nickname} dapat dadu ${dice} (tidak bisa jalan)`,
@@ -245,6 +249,7 @@ export function createLudoDefinition(
           consecutiveSixes: dice === 6 ? state.consecutiveSixes + 1 : 0,
           turnSubPhase: 'move',
           turnRemainingMs: TURN_MS,
+          turnEndsAt: nowMs + TURN_MS,
           lastEvent: isEn
             ? `${me.nickname} rolled ${dice}! Pick a token.`
             : `${me.nickname} dapat dadu ${dice}! Pilih bidak.`,
@@ -318,6 +323,7 @@ export function createLudoDefinition(
         diceValue: null,
         consecutiveSixes: bonusRoll && dice === 6 ? state.consecutiveSixes : 0,
         turnRemainingMs: TURN_MS,
+        turnEndsAt: nowMs + TURN_MS,
         lastEvent: eventMsg,
         lastEventAt: nowMs,
       };
@@ -337,12 +343,17 @@ export function createLudoDefinition(
           consecutiveSixes: 0,
           passPauseMs: 0,
           turnRemainingMs: TURN_MS,
+          turnEndsAt: nowMs + TURN_MS,
         };
       }
 
-      const nextRemaining = Math.max(0, state.turnRemainingMs - dtMs);
-      if (nextRemaining > 0) {
-        return { ...state, turnRemainingMs: nextRemaining };
+      let rem = Math.max(0, state.turnEndsAt - nowMs);
+      if (dtMs >= state.turnRemainingMs) rem = 0;
+      if (rem > 0) {
+        if (Math.ceil(rem / 1000) === Math.ceil(state.turnRemainingMs / 1000)) {
+          return state;
+        }
+        return { ...state, turnRemainingMs: rem };
       }
 
       const active = state.players[state.currentTurnIndex];
