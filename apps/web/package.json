@@ -11,6 +11,7 @@
   "dependencies": {
     "@arenaverse/config": "workspace:*",
     "@arenaverse/game-color-clash": "workspace:*",
+    "@arenaverse/game-draw-guess": "workspace:*",
     "@arenaverse/game-ludo-classic": "workspace:*",
     "@arenaverse/game-sdk": "workspace:*",
     "@arenaverse/ui": "workspace:*",

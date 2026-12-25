@@ -88,7 +88,7 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     },
     category: 'party',
     profile: 'realtime-tick',
-    status: 'coming_m3',
+    status: 'playable',
     minPlayers: 2,
     maxPlayers: 8,
     publicMaxPlayers: 8,
