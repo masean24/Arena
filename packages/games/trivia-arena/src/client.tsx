@@ -707,7 +707,7 @@ export function TriviaArenaStage({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
           gap: 10,
           width: '100%',
           boxSizing: 'border-box',

@@ -11,6 +11,9 @@ import type { KnockoutPlayerView } from '@arenaverse/game-knockout-arena-3d';
 import type { UndercoverPlayerView } from '@arenaverse/game-undercover';
 import type { ConnectFourPlayerView } from '@arenaverse/game-connect-four';
 import type { TriviaPlayerView } from '@arenaverse/game-trivia-arena';
+import type { CapsaBantingPlayerView } from '@arenaverse/game-capsa-banting';
+import type { ChessPlayerView } from '@arenaverse/game-chess-classic';
+import type { AirHockeyPlayerView } from '@arenaverse/game-air-hockey-3d';
 import { ReflexBlitzBoard } from './ReflexBlitzBoard';
 
 const ColorClashStage = dynamic(
@@ -51,6 +54,21 @@ const ConnectFourStage = dynamic(
 const TriviaArenaStage = dynamic(
   () => import('@arenaverse/game-trivia-arena/client').then((m) => m.TriviaArenaStage),
   { ssr: false, loading: () => <div className="av-empty-box">Loading Trivia Arena...</div> },
+);
+
+const CapsaBantingStage = dynamic(
+  () => import('@arenaverse/game-capsa-banting/client').then((m) => m.CapsaBantingStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Capsa Banting...</div> },
+);
+
+const ChessClassicStage = dynamic(
+  () => import('@arenaverse/game-chess-classic/client').then((m) => m.ChessClassicStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Chess Classic...</div> },
+);
+
+const AirHockey3DStage = dynamic(
+  () => import('@arenaverse/game-air-hockey-3d/client').then((m) => m.AirHockey3DStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading 3D Air Hockey...</div> },
 );
 
 export interface GameStageRendererProps {
@@ -194,6 +212,48 @@ export function GameStageRenderer({
     return (
       <TriviaArenaStage
         view={view as TriviaPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'capsa-banting') {
+    return (
+      <CapsaBantingStage
+        view={view as CapsaBantingPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'chess-classic') {
+    return (
+      <ChessClassicStage
+        view={view as ChessPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'air-hockey-3d') {
+    return (
+      <AirHockey3DStage
+        view={view as AirHockeyPlayerView}
         locale={locale}
         isSpectator={isSpectator}
         onAction={(a) => onAction(a as unknown as Record<string, unknown>)}

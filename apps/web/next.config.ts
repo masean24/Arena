@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     '@arenaverse/game-undercover',
     '@arenaverse/game-connect-four',
     '@arenaverse/game-trivia-arena',
+    '@arenaverse/game-capsa-banting',
+    '@arenaverse/game-chess-classic',
+    '@arenaverse/game-air-hockey-3d',
   ],
   images: {
     unoptimized: true,

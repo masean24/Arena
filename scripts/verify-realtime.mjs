@@ -228,9 +228,87 @@ async function run() {
     console.log(`   OK: ${gid} live GAME_STATE received`);
   }
 
+  console.log('12b) Testing Wave 3 games: undercover, trivia-arena, connect-four (with isolation checks)...');
+  // Undercover (3+ players) — verify roles/words are NOT leaked to peers
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'undercover' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'undercover');
+  wsA.send({ type: 'START_MATCH' });
+  const ucA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'undercover');
+  const ucB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'undercover');
+  assert(!('wordPairId' in ucA.view), 'LEAKED wordPairId in undercover!');
+  assert(!('myRole' in ucA.view), 'LEAKED myRole in undercover!');
+  assert(ucA.view.players.every((p) => p.revealedRole === null), 'LEAKED alive revealedRole in undercover!');
+  assert(ucB.view.revealedCivilianWord === null && ucB.view.revealedUndercoverWord === null, 'LEAKED undercover words before finish!');
+  console.log('   OK: undercover live & strict role/word isolation verified');
+
+  // Trivia Arena — verify correctIndex is hidden during question phase
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'trivia-arena' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'trivia-arena');
+  wsA.send({ type: 'START_MATCH' });
+  const taA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'trivia-arena');
+  assert(taA.view.correctIndex === null, 'LEAKED correctIndex during trivia question!');
+  assert(!('botHintCorrectIndex' in taA.view), 'LEAKED botHintCorrectIndex to human in trivia-arena!');
+  console.log('   OK: trivia-arena live & strict hidden-answer isolation verified');
+
+  // Test VOTE_NEXT_GAME majority auto-switch & REMATCH_READY state tracking
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsA.send({ type: 'VOTE_NEXT_GAME', gameId: 'capsa-banting' });
+  wsB2.send({ type: 'VOTE_NEXT_GAME', gameId: 'capsa-banting' });
+  const votedRoom = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'capsa-banting');
+  assert(votedRoom.room.gameId === 'capsa-banting', 'VOTE_NEXT_GAME majority did not switch to capsa-banting');
+  wsA.send({ type: 'REMATCH_READY', ready: true });
+  const rrRoom = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && Array.isArray(m.room.rematchReadyIds) && m.room.rematchReadyIds.includes(gA.playerId));
+  assert(rrRoom.room.rematchReadyIds.includes(gA.playerId), 'REMATCH_READY missing player');
+  console.log('   OK: VOTE_NEXT_GAME majority switch & REMATCH_READY verified');
+
+  // Capsa Banting — verify strict hidden-hand isolation
+  wsA.send({ type: 'START_MATCH' });
+  const cbA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'capsa-banting');
+  const cbB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'capsa-banting');
+  assert(Array.isArray(cbA.view.myHand) && cbA.view.myHand.length >= 13, 'Alice missing capsa-banting hand');
+  const cbAIds = cbA.view.myHand.map((c) => c.id);
+  const cbBJson = JSON.stringify(cbB.view);
+  assert(!cbAIds.some((id) => cbBJson.includes(`"${id}"`)), 'LEAKED Alice card IDs to Bob in capsa-banting!');
+  console.log('   OK: capsa-banting live & strict hidden-hand isolation verified');
+
+  // 2-player games (connect-four, chess-classic, air-hockey-3d): stop match BEFORE closing Charlie so DO removes Charlie cleanly
+  console.log('12c) Testing 2-player games: connect-four, chess-classic, air-hockey-3d...');
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsC.close(1000);
+  const afterLeave = await wsA.waitFor(
+    (m) => m.type === 'ROOM_STATE' && !m.room.players.some((p) => p.playerId === gC.playerId),
+  );
+  for (const p of afterLeave.room.players) {
+    if (p.isBot) {
+      wsA.send({ type: 'REMOVE_MEMBER', playerId: p.playerId });
+    }
+  }
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.players.every((p) => !p.isBot));
+  for (const gid of ['connect-four', 'chess-classic', 'air-hockey-3d']) {
+    wsA.send({ type: 'SWITCH_GAME', gameId: gid });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === gid);
+    wsA.send({ type: 'START_MATCH' });
+    const gvA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === gid);
+    const gvB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === gid);
+    assert(gvA.view && gvB.view, `Missing view for ${gid}`);
+    if (gid === 'chess-classic') {
+      const whiteMoves = gvA.view.legalMoves.length;
+      const blackMoves = gvB.view.legalMoves.length;
+      assert((whiteMoves === 20 && blackMoves === 0) || (whiteMoves === 0 && blackMoves === 20), `Unexpected chess legalMoves counts: ${whiteMoves}/${blackMoves}`);
+    }
+    console.log(`   OK: ${gid} live GAME_STATE received`);
+    wsA.send({ type: 'STOP_MATCH' });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  }
+
   wsA.close(1000);
   wsB2.close(1000);
-  wsC.close(1000);
 
   console.log('13) Testing Ranked 100% Human-Only & Leaderboard endpoints...');
   const guestRanked = await postJson('/api/matchmaking/ranked', { gameId: 'color-clash', locale: 'id' }, gA.token);
@@ -255,6 +333,8 @@ async function run() {
 
     const badGame = await postJson('/api/matchmaking/ranked', { gameId: 'draw-guess', locale: 'id' }, u1Token);
     assert(badGame.status === 400 && badGame.data.error === 'GAME_NOT_RANKED', `Expected 400 GAME_NOT_RANKED, got ${JSON.stringify(badGame)}`);
+    const badUndercover = await postJson('/api/matchmaking/ranked', { gameId: 'undercover', locale: 'id' }, u1Token);
+    assert(badUndercover.status === 400 && badUndercover.data.error === 'GAME_NOT_RANKED', `Expected 400 GAME_NOT_RANKED for undercover, got ${JSON.stringify(badUndercover)}`);
 
     const r1 = await postJson('/api/matchmaking/ranked', { gameId: 'color-clash', locale: 'id' }, u1Token);
     assert(r1.status === 201 && r1.data.mode === 'ranked', `Bad ranked room create: ${JSON.stringify(r1)}`);

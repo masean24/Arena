@@ -11,6 +11,9 @@
   "dependencies": {
     "@arenaverse/config": "workspace:*",
     "@arenaverse/db": "workspace:*",
+    "@arenaverse/game-air-hockey-3d": "workspace:*",
+    "@arenaverse/game-capsa-banting": "workspace:*",
+    "@arenaverse/game-chess-classic": "workspace:*",
     "@arenaverse/game-color-clash": "workspace:*",
     "@arenaverse/game-connect-four": "workspace:*",
     "@arenaverse/game-draw-guess": "workspace:*",

@@ -385,7 +385,8 @@ export default function HomePage() {
                               title={t('guide.button')}
                               aria-label={t('guide.button')}
                             >
-                              <HelpCircle size={15} />
+                              <HelpCircle size={14} />
+                              {t('guide.button')}
                             </ArcadeButton>
                           </>
                         ) : (

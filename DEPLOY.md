@@ -99,7 +99,7 @@ curl https://arenaverse-realtime.<subdomain>.workers.dev/api/health
 
 Platform tetap berjalan penuh di lokal meski variabel Supabase kosong:
 - Guest JWT ditandatangani oleh Worker secara lokal (`0` dependensi Supabase).
-- Semua 6 game dapat dimainkan **Solo vs Bot** (100% offline di browser) maupun **Private / Public Party Room**.
+- Semua 12 game dapat dimainkan **Solo vs Bot** (100% offline di browser / PWA) maupun **Private / Public Party Room**.
 - Leaderboard otomatis memakai tabel SQLite `local_ratings` pada `LobbyRegistryDO` saat Supabase belum dihubungkan.
 
 Untuk menguji Ranked JWT lokal:

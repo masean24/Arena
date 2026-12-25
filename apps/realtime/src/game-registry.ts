@@ -7,6 +7,9 @@ import { knockoutArena3dGame } from '@arenaverse/game-knockout-arena-3d';
 import { undercoverGame } from '@arenaverse/game-undercover';
 import { connectFourGame } from '@arenaverse/game-connect-four';
 import { triviaArenaGame } from '@arenaverse/game-trivia-arena';
+import { capsaBantingGame } from '@arenaverse/game-capsa-banting';
+import { chessClassicGame } from '@arenaverse/game-chess-classic';
+import { airHockey3dGame } from '@arenaverse/game-air-hockey-3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyGameDefinition = GameDefinition<any, any, any>;
@@ -21,6 +24,9 @@ export const GAME_REGISTRY: Record<string, AnyGameDefinition> = {
   undercover: undercoverGame,
   'connect-four': connectFourGame,
   'trivia-arena': triviaArenaGame,
+  'capsa-banting': capsaBantingGame,
+  'chess-classic': chessClassicGame,
+  'air-hockey-3d': airHockey3dGame,
 };
 
 export function getRegisteredGame(gameId: string): AnyGameDefinition | null {

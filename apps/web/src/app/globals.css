@@ -1300,7 +1300,10 @@
     gap: 8px;
   }
   .av-nav-right {
-    gap: 5px;
+    gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
+    justify-content: flex-end;
   }
   .av-profile-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));

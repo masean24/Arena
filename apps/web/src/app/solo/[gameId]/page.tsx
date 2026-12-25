@@ -55,6 +55,7 @@ export default function UniversalSoloPage({
     enableMrWhite: true,
     variant: 'connect4',
     category: 'all',
+    timeControl: 'blitz',
   });
   const [view, setView] = useState<{ phase?: string; outcome?: GameOutcome | null } | null>(null);
   const stateRef = useRef<unknown | null>(null);
@@ -327,6 +328,29 @@ export default function UniversalSoloPage({
                             onClick={() => setHouseRules((prev) => ({ ...prev, category: cat.id }))}
                           >
                             {locale === 'en' ? cat.enLabel : cat.idLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'chess-classic' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Time Control' : 'Kontrol Waktu'}</label>
+                      <div className="av-filter-bar">
+                        {([
+                          { id: 'blitz', label: 'Blitz (3+2)' },
+                          { id: 'rapid', label: 'Rapid (10+0)' },
+                        ] as const).map((tc) => (
+                          <button
+                            key={tc.id}
+                            type="button"
+                            id={`solo-rule-chess-${tc.id}`}
+                            className="av-chip"
+                            data-active={(houseRules.timeControl ?? 'blitz') === tc.id}
+                            onClick={() => setHouseRules((prev) => ({ ...prev, timeControl: tc.id }))}
+                          >
+                            {tc.label}
                           </button>
                         ))}
                       </div>

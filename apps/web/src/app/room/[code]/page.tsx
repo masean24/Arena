@@ -858,6 +858,35 @@ export default function PartyRoomPage({
                     </div>
                   )}
 
+                  {room.gameId === 'chess-classic' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {([
+                        { id: 'blitz', label: 'Blitz (3+2)' },
+                        { id: 'rapid', label: 'Rapid (10+0)' },
+                      ] as const).map((tc) => {
+                        const activeTc = room.houseRules?.timeControl === 'rapid' ? 'rapid' : 'blitz';
+                        return (
+                          <button
+                            key={tc.id}
+                            id={`rule-chess-${tc.id}`}
+                            type="button"
+                            disabled={!isHost}
+                            className="av-chip"
+                            data-active={activeTc === tc.id}
+                            onClick={() =>
+                              sendWs({
+                                type: 'SET_HOUSE_RULES',
+                                houseRules: { ...room.houseRules, timeControl: tc.id },
+                              })
+                            }
+                          >
+                            {tc.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* Player Roster */}
                   <div className="av-roster-grid">
                     {room.players.map((p) => {

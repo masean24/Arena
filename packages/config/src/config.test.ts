@@ -33,9 +33,14 @@ describe('@arenaverse/config', () => {
   });
 
   it('defines catalog capacities accurately for Party vs Public rooms', () => {
-    expect(GAMES_CATALOG.length).toBe(9);
+    expect(GAMES_CATALOG.length).toBe(12);
+    expect(GAMES_CATALOG.filter((g) => g.status === 'playable').length).toBe(12);
+    expect(GAMES_CATALOG.filter((g) => g.rankedEnabled).length).toBe(8);
     expect(getMaxPlayersForRoom('ludo-classic', 'private')).toBe(4);
     expect(getMaxPlayersForRoom('connect-four', 'private')).toBe(2);
+    expect(getMaxPlayersForRoom('chess-classic', 'private')).toBe(2);
+    expect(getMaxPlayersForRoom('air-hockey-3d', 'private')).toBe(2);
+    expect(getMaxPlayersForRoom('capsa-banting', 'private')).toBe(4);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'private')).toBe(8);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'public')).toBe(12);
   });
