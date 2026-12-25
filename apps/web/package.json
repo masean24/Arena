@@ -13,6 +13,7 @@
     "@arenaverse/game-color-clash": "workspace:*",
     "@arenaverse/game-draw-guess": "workspace:*",
     "@arenaverse/game-ludo-classic": "workspace:*",
+    "@arenaverse/game-mini-golf-3d": "workspace:*",
     "@arenaverse/game-sdk": "workspace:*",
     "@arenaverse/ui": "workspace:*",
     "@react-three/drei": "^10.7.9",

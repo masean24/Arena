@@ -2,6 +2,7 @@ import { warmupBlitzGame, type GameDefinition } from '@arenaverse/game-sdk';
 import { colorClashGame } from '@arenaverse/game-color-clash';
 import { ludoClassicGame } from '@arenaverse/game-ludo-classic';
 import { drawGuessGame } from '@arenaverse/game-draw-guess';
+import { miniGolf3dGame } from '@arenaverse/game-mini-golf-3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyGameDefinition = GameDefinition<any, any, any>;
@@ -11,6 +12,7 @@ export const GAME_REGISTRY: Record<string, AnyGameDefinition> = {
   'color-clash': colorClashGame,
   'ludo-classic': ludoClassicGame,
   'draw-guess': drawGuessGame,
+  'mini-golf-3d': miniGolf3dGame,
 };
 
 export function getRegisteredGame(gameId: string): AnyGameDefinition | null {

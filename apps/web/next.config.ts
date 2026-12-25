@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
     '@arenaverse/game-color-clash',
     '@arenaverse/game-ludo-classic',
     '@arenaverse/game-draw-guess',
+    '@arenaverse/game-mini-golf-3d',
   ],
   images: {
     unoptimized: true,
