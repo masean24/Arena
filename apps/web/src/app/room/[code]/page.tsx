@@ -8,7 +8,6 @@ import {
   getGameById,
 } from '@arenaverse/config';
 import {
-  type BlitzPlayerView,
   type BotDifficulty,
   type ClientMessage,
   type RoomChatMessage,
@@ -40,7 +39,7 @@ import {
 } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
-import { ReflexBlitzBoard } from '@/components/ReflexBlitzBoard';
+import { GameStageRenderer } from '@/components/GameStageRenderer';
 import { useSession } from '@/lib/session';
 import { getRealtimeWsUrl } from '@/lib/realtime-client';
 
@@ -58,7 +57,7 @@ export default function PartyRoomPage({
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [selfId, setSelfId] = useState(playerId);
   const [isSpectator, setIsSpectator] = useState(false);
-  const [gameView, setGameView] = useState<BlitzPlayerView | null>(null);
+  const [gameView, setGameView] = useState<{ phase?: string } | null>(null);
   const [wsState, setWsState] = useState<'connecting' | 'open' | 'reconnecting' | 'error'>('connecting');
   const [pingMs, setPingMs] = useState<number | null>(null);
   const [drawerTab, setDrawerTab] = useState<'chat' | 'voice'>('chat');
@@ -160,7 +159,7 @@ export default function PartyRoomPage({
             reconnectTokenRef.current = msg.reconnectToken;
             setRoom(msg.room);
             setIsSpectator(msg.isSpectator);
-            setGameView((msg.gameView as BlitzPlayerView | null) ?? null);
+            setGameView((msg.gameView as { phase?: string } | null) ?? null);
             sfx.join();
           } else if (msg.type === 'ROOM_STATE') {
             setRoom(msg.room);
@@ -174,12 +173,12 @@ export default function PartyRoomPage({
               setGameView((prev) => (prev?.phase === 'finished' ? prev : null));
             }
           } else if (msg.type === 'GAME_STATE') {
-            setGameView(msg.view as BlitzPlayerView);
+            setGameView(msg.view as { phase?: string });
             setIsSpectator(msg.isSpectator);
           } else if (msg.type === 'MATCH_ENDED') {
             setRoom(msg.room);
             setGameView((prev) =>
-              prev ? { ...prev, phase: 'finished', outcome: msg.outcome } : prev,
+              prev ? { ...prev, phase: 'finished', outcome: msg.outcome } : { phase: 'finished', outcome: msg.outcome },
             );
           } else if (msg.type === 'CHAT_MESSAGE') {
             setRoom((prev) =>
@@ -460,17 +459,14 @@ export default function PartyRoomPage({
               </div>
 
               {/* Active Game Stage vs Lobby Roster */}
-              {room.status === 'playing' && gameView && room.gameId === 'warmup-blitz' ? (
+              {room.status === 'playing' && gameView ? (
                 <>
-                  <ReflexBlitzBoard
+                  <GameStageRenderer
+                    gameId={room.gameId}
                     view={gameView}
+                    locale={locale}
                     isSpectator={isSpectator}
-                    onHitPad={(padIndex) =>
-                      sendWs({
-                        type: 'GAME_ACTION',
-                        action: { type: 'HIT_PAD', padIndex, roundNumber: gameView.roundNumber },
-                      })
-                    }
+                    onAction={(action) => sendWs({ type: 'GAME_ACTION', action })}
                     onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
                     onExit={isHost ? () => sendWs({ type: 'STOP_MATCH' }) : undefined}
                   />
@@ -484,10 +480,12 @@ export default function PartyRoomPage({
                   )}
                 </>
               ) : gameView && gameView.phase === 'finished' ? (
-                <ReflexBlitzBoard
+                <GameStageRenderer
+                  gameId={room.gameId}
                   view={gameView}
+                  locale={locale}
                   isSpectator={isSpectator}
-                  onHitPad={() => undefined}
+                  onAction={() => undefined}
                   onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
                   onExit={() => setGameView(null)}
                   exitLabel={t('blitz.backRoom')}
@@ -508,7 +506,7 @@ export default function PartyRoomPage({
                     </span>
                   </div>
 
-                  {room.gameId !== 'warmup-blitz' && (
+                  {activeGame?.status !== 'playable' && (
                     <div
                       style={{
                         padding: '12px 14px',
@@ -520,6 +518,28 @@ export default function PartyRoomPage({
                       }}
                     >
                       {t('room.comingSoonHost')}
+                    </div>
+                  )}
+
+                  {room.gameId === 'color-clash' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        className="av-chip"
+                        data-active={room.houseRules?.stackDrawCards !== false}
+                        onClick={() =>
+                          sendWs({
+                            type: 'SET_HOUSE_RULES',
+                            houseRules: {
+                              stackDrawCards: room.houseRules?.stackDrawCards === false,
+                            },
+                          })
+                        }
+                      >
+                        {locale === 'en' ? 'Stack +2 / +4' : 'Tumpuk +2 / +4'}:{' '}
+                        {room.houseRules?.stackDrawCards === false ? 'OFF' : 'ON'}
+                      </button>
                     </div>
                   )}
 
@@ -651,7 +671,7 @@ export default function PartyRoomPage({
                           id="room-start-match-btn"
                           variant="primary"
                           size="lg"
-                          disabled={room.gameId !== 'warmup-blitz'}
+                          disabled={activeGame?.status !== 'playable'}
                           onClick={() => sendWs({ type: 'START_MATCH' })}
                         >
                           <Play size={18} />

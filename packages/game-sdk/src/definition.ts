@@ -56,5 +56,7 @@ export interface GameDefinition<TState, TPlayerView, TAction> {
     nowMs: number,
   ): TAction | null;
 
+  botCadenceMs?(difficulty: BotDifficulty, rng: () => number): number;
+
   getOutcome(state: TState): GameOutcome | null;
 }

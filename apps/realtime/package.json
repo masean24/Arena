@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@arenaverse/config": "workspace:*",
+    "@arenaverse/game-color-clash": "workspace:*",
+    "@arenaverse/game-ludo-classic": "workspace:*",
     "@arenaverse/game-sdk": "workspace:*",
     "zod": "^3.25.0"
   },

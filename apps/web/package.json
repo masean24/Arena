@@ -10,18 +10,25 @@
   },
   "dependencies": {
     "@arenaverse/config": "workspace:*",
+    "@arenaverse/game-color-clash": "workspace:*",
+    "@arenaverse/game-ludo-classic": "workspace:*",
     "@arenaverse/game-sdk": "workspace:*",
     "@arenaverse/ui": "workspace:*",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@supabase/supabase-js": "^2.121.0",
     "framer-motion": "^12.16.0",
     "lucide-react": "^0.511.0",
     "next": "^15.3.3",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.188.0",
     "typescript": "^5.8.3"
   }
 }

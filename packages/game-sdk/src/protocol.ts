@@ -90,11 +90,13 @@ export interface RoomSnapshot {
   code: string;
   gameId: string;
   visibility: 'private' | 'public';
+  mode: 'party' | 'public' | 'ranked';
   locale: 'id' | 'en';
   region: string;
   status: 'waiting' | 'playing';
   maxPlayers: number;
   hostPlayerId: string;
+  houseRules: Record<string, boolean | number | string>;
   players: RoomPlayer[];
   spectators: RoomSpectator[];
   chat: RoomChatMessage[];
@@ -121,6 +123,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('SET_LOCALE'),
     locale: z.enum(['id', 'en']),
+  }),
+  z.object({
+    type: z.literal('SET_HOUSE_RULES'),
+    houseRules: z.record(z.union([z.boolean(), z.number(), z.string()])),
   }),
   z.object({
     type: z.literal('ADD_BOT'),

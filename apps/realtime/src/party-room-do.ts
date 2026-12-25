@@ -9,10 +9,7 @@ import {
 import {
   ClientMessageSchema,
   createMulberry32,
-  warmupBlitzGame,
   scheduleNextBotActionDelay,
-  type BlitzAction,
-  type BlitzState,
   type BotDifficulty,
   type GameOutcome,
   type PublicRoomSummary,
@@ -23,6 +20,7 @@ import {
   type ServerMessage,
 } from '@arenaverse/game-sdk';
 import type { Env } from './env';
+import { getRegisteredGame } from './game-registry';
 
 const RECONNECT_GRACE_MS = 45_000;
 const CHAT_LIMIT_COUNT = 5;
@@ -46,17 +44,21 @@ interface PersistedRoomState {
   code: string;
   gameId: string;
   visibility: 'private' | 'public';
+  mode: 'party' | 'public' | 'ranked';
   locale: 'id' | 'en';
   region: string;
   status: 'waiting' | 'playing';
   hostPlayerId: string;
+  houseRules: Record<string, boolean | number | string>;
   players: RoomPlayer[];
   spectators: RoomSpectator[];
   chat: RoomChatMessage[];
   lastOutcome: GameOutcome | null;
   reconnectTokens: Record<string, string>; // playerId -> secret token
   disconnects: Record<string, DisconnectEntry>;
-  gameState: BlitzState | null;
+  gameState: unknown | null;
+  botNextActAt: Record<string, number>;
+  matchSeed: number;
   rotationOffset: number;
 }
 
@@ -124,11 +126,13 @@ export class PartyRoomDO extends DurableObject<Env> {
       code: state.code,
       gameId: state.gameId,
       visibility: state.visibility,
+      mode: state.mode ?? (state.visibility === 'public' ? 'public' : 'party'),
       locale: state.locale,
       region: state.region,
       status: state.status,
       maxPlayers: this.getMaxPlayers(state),
       hostPlayerId: state.hostPlayerId,
+      houseRules: state.houseRules ?? {},
       players: state.players,
       spectators: state.spectators,
       chat: state.chat.slice(-MAX_CHAT_HISTORY),
@@ -174,11 +178,13 @@ export class PartyRoomDO extends DurableObject<Env> {
   private broadcastGameViews(): void {
     const state = this.loadState();
     if (!state || !state.gameState) return;
+    const def = getRegisteredGame(state.gameId);
+    if (!def) return;
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment() as SocketAttachment | null;
       if (!att) continue;
       const isPlayer = state.players.some((p) => p.playerId === att.playerId);
-      const projected = warmupBlitzGame.projectStateForPlayer(state.gameState, isPlayer ? att.playerId : null);
+      const projected = def.projectStateForPlayer(state.gameState, isPlayer ? att.playerId : null);
       this.sendToSocket(ws, {
         type: 'GAME_STATE',
         gameId: state.gameId,
@@ -384,12 +390,37 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
   }
 
-  private startTickLoop(): void {
+  private startTickLoop(tickRateHz = 10): void {
     this.stopTickLoop();
+    const intervalMs = Math.max(50, Math.round(1000 / Math.max(1, tickRateHz)));
     this.lastTickAt = Date.now();
     this.tickTimer = setInterval(() => {
       this.stepGameLoop().catch(() => undefined);
-    }, 100);
+    }, intervalMs);
+  }
+
+  private async finishMatchIfEnded(state: PersistedRoomState): Promise<boolean> {
+    if (!state.gameState) return false;
+    const def = getRegisteredGame(state.gameId);
+    if (!def) return false;
+    const outcome = def.getOutcome(state.gameState);
+    if (!outcome) return false;
+
+    this.stopTickLoop();
+    state.status = 'waiting';
+    state.lastOutcome = outcome;
+    state.gameState = null;
+    state.botNextActAt = {};
+    this.rotateSpectatorsAfterMatch(state);
+    this.saveState();
+    this.broadcast({
+      type: 'MATCH_ENDED',
+      gameId: state.gameId,
+      outcome,
+      room: this.toSnapshot(state),
+    });
+    await this.syncLobbyRegistry();
+    return true;
   }
 
   private async stepGameLoop(): Promise<void> {
@@ -398,54 +429,50 @@ export class PartyRoomDO extends DurableObject<Env> {
       this.stopTickLoop();
       return;
     }
+    const def = getRegisteredGame(state.gameId);
+    if (!def) {
+      this.stopTickLoop();
+      return;
+    }
 
     const nowMs = Date.now();
-    const dtMs = Math.min(250, Math.max(20, nowMs - this.lastTickAt));
+    const dtMs = Math.min(400, Math.max(20, nowMs - this.lastTickAt));
     this.lastTickAt = nowMs;
 
-    let gState = warmupBlitzGame.tick!(state.gameState, dtMs, nowMs);
+    const prevState = state.gameState;
+    let gState = def.tick ? def.tick(prevState, dtMs, nowMs) : prevState;
+    state.botNextActAt = state.botNextActAt ?? {};
 
     // Run Hybrid Bot & Stand-in Bot turns using projected view only
-    if (gState.phase === 'active') {
-      const rng = createMulberry32((gState.seed ^ nowMs) >>> 0);
-      for (const p of state.players) {
-        const isControlledByBot = p.isBot || p.standInActive;
-        if (!isControlledByBot) continue;
-        const dueAt = gState.botNextActAt[p.playerId] ?? nowMs + 700;
-        if (nowMs >= dueAt) {
-          const difficulty: BotDifficulty = p.botDifficulty ?? 'medium';
-          const view = warmupBlitzGame.projectStateForPlayer(gState, p.playerId);
-          const action = warmupBlitzGame.computeBotAction(view, p.playerId, difficulty, rng, nowMs);
-          if (action) {
-            gState = warmupBlitzGame.applyAction(gState, p.playerId, action, nowMs);
-          }
-          gState.botNextActAt[p.playerId] = nowMs + scheduleNextBotActionDelay(difficulty, rng);
+    const rng = createMulberry32(((state.matchSeed ?? 1) ^ nowMs) >>> 0);
+    for (const p of state.players) {
+      const isControlledByBot = p.isBot || p.standInActive;
+      if (!isControlledByBot) continue;
+      const dueAt = state.botNextActAt[p.playerId] ?? 0;
+      if (nowMs >= dueAt) {
+        const difficulty: BotDifficulty = p.botDifficulty ?? 'medium';
+        const view = def.projectStateForPlayer(gState, p.playerId);
+        const action = def.computeBotAction(view, p.playerId, difficulty, rng, nowMs);
+        if (action) {
+          gState = def.applyAction(gState, p.playerId, action, nowMs);
         }
+        const delay = def.botCadenceMs
+          ? def.botCadenceMs(difficulty, rng)
+          : scheduleNextBotActionDelay(difficulty, rng);
+        state.botNextActAt[p.playerId] = nowMs + delay;
       }
     }
 
     state.gameState = gState;
 
-    const outcome = warmupBlitzGame.getOutcome(gState);
-    if (outcome) {
-      this.stopTickLoop();
-      state.status = 'waiting';
-      state.lastOutcome = outcome;
-      state.gameState = null;
-      this.rotateSpectatorsAfterMatch(state);
-      this.saveState();
-      this.broadcast({
-        type: 'MATCH_ENDED',
-        gameId: state.gameId,
-        outcome,
-        room: this.toSnapshot(state),
-      });
-      await this.syncLobbyRegistry();
+    if (await this.finishMatchIfEnded(state)) {
       return;
     }
 
-    this.saveState();
-    this.broadcastGameViews();
+    if (gState !== prevState) {
+      this.saveState();
+      this.broadcastGameViews();
+    }
   }
 
   async alarm(): Promise<void> {
@@ -498,10 +525,12 @@ export class PartyRoomDO extends DurableObject<Env> {
         code: body.code.toUpperCase(),
         gameId: body.gameId,
         visibility: body.visibility,
+        mode: body.visibility === 'public' ? 'public' : 'party',
         locale: body.locale,
         region: body.region,
         status: 'waiting',
         hostPlayerId: body.hostPlayerId,
+        houseRules: { stackDrawCards: true },
         players: [],
         spectators: [],
         chat: [],
@@ -509,6 +538,8 @@ export class PartyRoomDO extends DurableObject<Env> {
         reconnectTokens: {},
         disconnects: {},
         gameState: null,
+        botNextActAt: {},
+        matchSeed: 1,
         rotationOffset: 0,
       };
       this.saveState();
@@ -626,9 +657,11 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     this.saveState();
 
-    const projectedView = state.gameState
-      ? warmupBlitzGame.projectStateForPlayer(state.gameState, isSpectator ? null : playerId)
-      : null;
+    const def = getRegisteredGame(state.gameId);
+    const projectedView =
+      state.gameState && def
+        ? def.projectStateForPlayer(state.gameState, isSpectator ? null : playerId)
+        : null;
 
     this.sendToSocket(server, {
       type: 'WELCOME',
@@ -765,6 +798,14 @@ export class PartyRoomDO extends DurableObject<Env> {
       return;
     }
 
+    if (msg.type === 'SET_HOUSE_RULES') {
+      if (!isHost || state.status === 'playing') return;
+      state.houseRules = { ...(state.houseRules ?? {}), ...msg.houseRules };
+      this.saveState();
+      this.broadcastRoomState();
+      return;
+    }
+
     if (msg.type === 'ADD_BOT') {
       if (!isHost || state.status === 'playing') return;
       if (state.players.length >= this.getMaxPlayers(state)) {
@@ -819,11 +860,20 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'START_MATCH') {
       if (!isHost) return;
-      if (state.gameId !== 'warmup-blitz') {
+      const def = getRegisteredGame(state.gameId);
+      if (!def) {
         this.sendToSocket(ws, {
           type: 'ERROR',
           code: 'GAME_NOT_READY',
-          message: 'Select Reflex Blitz to play live in Milestone 1.',
+          message: 'This game is not yet available.',
+        });
+        return;
+      }
+      if (state.players.length < def.minPlayers) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'NOT_ENOUGH_PLAYERS',
+          message: `Need at least ${def.minPlayers} players (add a Bot or invite friends).`,
         });
         return;
       }
@@ -834,7 +884,9 @@ export class PartyRoomDO extends DurableObject<Env> {
 
       state.status = 'playing';
       state.lastOutcome = null;
-      state.gameState = warmupBlitzGame.createInitialState(
+      state.matchSeed = seed;
+      state.botNextActAt = {};
+      state.gameState = def.createInitialState(
         state.players.map((p) => ({
           playerId: p.playerId,
           nickname: p.nickname,
@@ -843,13 +895,18 @@ export class PartyRoomDO extends DurableObject<Env> {
           botDifficulty: p.botDifficulty,
           seatIndex: p.seatIndex,
         })),
-        { seed, locale: state.locale, mode: state.visibility === 'public' ? 'public' : 'party' },
+        {
+          seed,
+          locale: state.locale,
+          mode: state.mode ?? (state.visibility === 'public' ? 'public' : 'party'),
+          houseRules: state.houseRules ?? {},
+        },
         nowMs,
       );
       this.saveState();
       this.broadcastRoomState();
       this.broadcastGameViews();
-      this.startTickLoop();
+      this.startTickLoop(def.tickRateHz ?? 4);
       await this.syncLobbyRegistry();
       return;
     }
@@ -859,6 +916,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       this.stopTickLoop();
       state.status = 'waiting';
       state.gameState = null;
+      state.botNextActAt = {};
       this.saveState();
       this.broadcastRoomState();
       await this.syncLobbyRegistry();
@@ -869,10 +927,14 @@ export class PartyRoomDO extends DurableObject<Env> {
       if (state.status !== 'playing' || !state.gameState) return;
       const isPlayer = state.players.some((p) => p.playerId === att.playerId);
       if (!isPlayer) return;
-      const action = msg.action as BlitzAction;
-      const check = warmupBlitzGame.validateAction(state.gameState, att.playerId, action);
+      const def = getRegisteredGame(state.gameId);
+      if (!def) return;
+      const check = def.validateAction(state.gameState, att.playerId, msg.action);
       if (!check.ok) return;
-      state.gameState = warmupBlitzGame.applyAction(state.gameState, att.playerId, action, Date.now());
+      state.gameState = def.applyAction(state.gameState, att.playerId, msg.action, Date.now());
+      if (await this.finishMatchIfEnded(state)) {
+        return;
+      }
       this.saveState();
       this.broadcastGameViews();
       return;
