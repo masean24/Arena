@@ -15,6 +15,7 @@ import {
   ArrowRight,
   Bot,
   Eye,
+  HelpCircle,
   Plus,
   RefreshCw,
   Shuffle,
@@ -25,6 +26,7 @@ import {
 import { TopNav, type NavTab } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
 import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
+import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { LeaderboardPanel } from '@/components/LeaderboardPanel';
 import { FriendsPanel } from '@/components/FriendsPanel';
 import { useSession } from '@/lib/session';
@@ -43,6 +45,7 @@ export default function HomePage() {
   const [toast, setToast] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [guideGameId, setGuideGameId] = useState<string | null>(null);
 
   // Public Room Browser state
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
@@ -374,6 +377,16 @@ export default function HomePage() {
                                 {t('ranked.playRanked')}
                               </ArcadeButton>
                             )}
+                            <ArcadeButton
+                              id={`card-guide-${game.id}`}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setGuideGameId(game.id)}
+                              title={t('guide.button')}
+                              aria-label={t('guide.button')}
+                            >
+                              <HelpCircle size={15} />
+                            </ArcadeButton>
                           </>
                         ) : (
                           <>
@@ -549,6 +562,7 @@ export default function HomePage() {
 
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />
       <AccountUpgradeModal open={accountOpen} onClose={() => setAccountOpen(false)} />
+      <HowToPlayModal gameId={guideGameId} onClose={() => setGuideGameId(null)} />
       {toast && <div className="av-toast">{toast}</div>}
     </div>
   );

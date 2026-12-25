@@ -8,7 +8,15 @@
     "soundOff": "Muted",
     "editProfile": "Edit Profile",
     "accountGuest": "Guest",
-    "accountUser": "Verified Account"
+    "accountUser": "Verified Account",
+    "bgmOn": "Music On",
+    "bgmOff": "Music Off",
+    "profileStats": "Profile & Stats",
+    "invites": "Invites",
+    "noInvites": "No incoming room invites yet.",
+    "acceptInvite": "Join",
+    "dismissInvite": "Dismiss",
+    "invitedYou": "{name} invited you to room {code}"
   },
   "hero": {
     "greeting": "Hey, {name}",
@@ -147,6 +155,35 @@
     "visorShades": "Shades",
     "visorCyclops": "Mono"
   },
+  "guide": {
+    "button": "How to Play",
+    "title": "How to Play",
+    "objective": "Objective",
+    "controlsDesktop": "Desktop Controls",
+    "controlsMobile": "Mobile Controls",
+    "rules": "Key Rules",
+    "proTip": "Pro Tip",
+    "gotIt": "Got it!"
+  },
+  "profilePage": {
+    "title": "Profile & Stats",
+    "subtitle": "Overview of your match performance, Ranked ratings, and recent match history.",
+    "totalMatches": "Total Matches",
+    "wins": "Wins",
+    "winRate": "Win Rate",
+    "favoriteGame": "Favorite Game",
+    "rankedRatings": "Ranked Ratings",
+    "recentMatches": "Recent Matches",
+    "emptyHistory": "No matches played yet. Jump into a game to start building your stats!",
+    "playNow": "Play Now",
+    "modeSolo": "Solo",
+    "modeParty": "Party",
+    "modePublic": "Public",
+    "modeRanked": "Ranked",
+    "rankLabel": "Rank #{rank}",
+    "viewProfile": "View Profile",
+    "editAvatar": "Edit Avatar"
+  },
   "room": {
     "codeLabel": "ROOM CODE",
     "copyCode": "Copy Code",
@@ -185,7 +222,12 @@
     "chatPlaceholder": "Say something friendly...",
     "send": "Send",
     "emptyChat": "No messages yet. Drop an emote or say hi!",
-    "quickEmote": "Quick Emotes"
+    "quickEmote": "Quick Emotes",
+    "shareWhatsApp": "Share to WhatsApp",
+    "rematchReady": "Rematch Ready",
+    "rematchWaiting": "Waiting for Rematch ({ready}/{total})",
+    "voteNextGame": "Vote Next Game",
+    "votesCount": "{count}/{needed} votes"
   },
   "voice": {
     "title": "Room Voice Chat (WebRTC Mesh)",

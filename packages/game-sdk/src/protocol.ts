@@ -103,6 +103,8 @@ export interface RoomSnapshot {
   chat: RoomChatMessage[];
   lastOutcome: GameOutcome | null;
   rankedCountdownEndsAt?: number | null;
+  nextGameVotes?: Record<string, string>;
+  rematchReadyIds?: string[];
 }
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
@@ -117,6 +119,14 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('SWITCH_GAME'),
     gameId: z.string().min(2).max(40),
+  }),
+  z.object({
+    type: z.literal('VOTE_NEXT_GAME'),
+    gameId: z.string().min(2).max(40),
+  }),
+  z.object({
+    type: z.literal('REMATCH_READY'),
+    ready: z.boolean(),
   }),
   z.object({
     type: z.literal('SET_VISIBILITY'),

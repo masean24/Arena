@@ -147,21 +147,30 @@ export function AvatarStudioModal({ open, onClose, onSaved }: AvatarStudioModalP
             </div>
           </div>
 
-          <div className="av-modal-footer">
-            <ArcadeButton
-              type="button"
-              variant="secondary"
-              onClick={() => setDraftAvatar(createRandomAvatar())}
+          <div className="av-modal-footer" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
+            <a
+              href="/profile"
+              className="av-btn av-btn-ghost av-btn-sm"
+              style={{ textDecoration: 'none' }}
             >
-              <Dices size={16} />
-              {t('profile.randomize')}
-            </ArcadeButton>
-            <ArcadeButton type="button" variant="ghost" onClick={onClose}>
-              {t('profile.cancel')}
-            </ArcadeButton>
-            <ArcadeButton id="profile-save-btn" type="submit" variant="primary" disabled={saving}>
-              {t('profile.save')}
-            </ArcadeButton>
+              {t('profilePage.viewProfile')}
+            </a>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <ArcadeButton
+                type="button"
+                variant="secondary"
+                onClick={() => setDraftAvatar(createRandomAvatar())}
+              >
+                <Dices size={16} />
+                {t('profile.randomize')}
+              </ArcadeButton>
+              <ArcadeButton type="button" variant="ghost" onClick={onClose}>
+                {t('profile.cancel')}
+              </ArcadeButton>
+              <ArcadeButton id="profile-save-btn" type="submit" variant="primary" disabled={saving}>
+                {t('profile.save')}
+              </ArcadeButton>
+            </div>
           </div>
         </form>
       </div>

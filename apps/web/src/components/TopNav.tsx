@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { BRAND } from '@arenaverse/config';
-import { Avatar, sfx } from '@arenaverse/ui';
-import { Volume2, VolumeX, Gamepad2 } from 'lucide-react';
+import { Avatar, bgm, sfx } from '@arenaverse/ui';
+import { Gamepad2, Music, Music2, Volume2, VolumeX } from 'lucide-react';
+import { InviteBell } from './InviteBell';
 import { useSession } from '@/lib/session';
 
 export type NavTab = 'lobby' | 'public' | 'leaderboard' | 'friends';
@@ -16,15 +17,22 @@ export interface TopNavProps {
 }
 
 export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTabs = true }: TopNavProps) {
-  const { nickname, avatar, locale, tier, setLocale, t } = useSession();
+  const { nickname, avatar, tier, setLocale, locale, t } = useSession();
   const [muted, setMuted] = useState(false);
+  const [bgmOn, setBgmOn] = useState(false);
 
   useEffect(() => {
     setMuted(sfx.isMuted());
+    setBgmOn(bgm.isEnabled());
   }, []);
 
   const handleToggleMute = () => {
     setMuted(sfx.toggleMute());
+  };
+
+  const handleToggleBgm = () => {
+    sfx.click();
+    setBgmOn(bgm.toggle());
   };
 
   return (
@@ -119,6 +127,18 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
           </div>
 
           <button
+            id="nav-bgm-toggle"
+            type="button"
+            className="av-icon-btn"
+            aria-label={bgmOn ? t('nav.bgmOn') : t('nav.bgmOff')}
+            title={bgmOn ? t('nav.bgmOn') : t('nav.bgmOff')}
+            style={bgmOn ? { color: 'var(--av-amber)', borderColor: 'rgba(255,159,28,0.4)' } : undefined}
+            onClick={handleToggleBgm}
+          >
+            {bgmOn ? <Music size={17} /> : <Music2 size={17} />}
+          </button>
+
+          <button
             id="nav-mute-toggle"
             type="button"
             className="av-icon-btn"
@@ -126,8 +146,10 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
             title={muted ? t('nav.soundOff') : t('nav.soundOn')}
             onClick={handleToggleMute}
           >
-            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
           </button>
+
+          <InviteBell />
 
           <button
             id="nav-profile-btn"

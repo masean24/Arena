@@ -260,6 +260,14 @@ export function FriendsPanel({
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <ArcadeButton
+            id="friends-profile-btn"
+            variant="secondary"
+            size="sm"
+            onClick={() => router.push('/profile')}
+          >
+            {t('profilePage.viewProfile')}
+          </ArcadeButton>
           {tier === 'user' ? (
             <ArcadeButton id="friends-signout-btn" variant="secondary" size="sm" onClick={signOutAccount}>
               <LogOut size={14} />

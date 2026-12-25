@@ -1,7 +1,14 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { BRAND } from '@arenaverse/config';
+import { PwaRegistrar } from '@/components/PwaRegistrar';
 import { SessionProvider } from '@/lib/session';
 import './globals.css';
+
+export const viewport: Viewport = {
+  themeColor: '#0a0e17',
+  width: 'device-width',
+  initialScale: 1,
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
@@ -22,7 +29,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <SessionProvider>{children}</SessionProvider>
+        <SessionProvider>
+          <PwaRegistrar />
+          {children}
+        </SessionProvider>
       </body>
     </html>
   );

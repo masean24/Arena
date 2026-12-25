@@ -8,6 +8,7 @@
     "./tokens.css": "./src/styles/tokens.css",
     "./arcade.css": "./src/styles/arcade.css",
     "./sfx": "./src/sound/sfx.ts",
+    "./bgm": "./src/sound/bgm.ts",
     "./avatar": "./src/avatar/Avatar.tsx"
   },
   "scripts": {

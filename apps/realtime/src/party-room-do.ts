@@ -5,6 +5,7 @@ import {
   getGameById,
   getMaxPlayersForRoom,
   sanitizeNickname,
+  type GameCatalogEntry,
 } from '@arenaverse/config';
 import {
   ClientMessageSchema,
@@ -76,6 +77,8 @@ interface PersistedRoomState {
   matchStartedAt: number | null;
   matchPlayerMeta: Record<string, { nickname: string; avatarConfig: string }>;
   rankedCountdownEndsAt: number | null;
+  nextGameVotes: Record<string, string>;
+  rematchReadyIds: string[];
 }
 
 function generateSecretToken(): string {
@@ -133,6 +136,13 @@ export class PartyRoomDO extends DurableObject<Env> {
           : {},
       rankedCountdownEndsAt:
         typeof loaded.rankedCountdownEndsAt === 'number' ? loaded.rankedCountdownEndsAt : null,
+      nextGameVotes:
+        loaded.nextGameVotes &&
+        typeof loaded.nextGameVotes === 'object' &&
+        !Array.isArray(loaded.nextGameVotes)
+          ? loaded.nextGameVotes
+          : {},
+      rematchReadyIds: Array.isArray(loaded.rematchReadyIds) ? loaded.rematchReadyIds : [],
     };
     return this.state;
   }
@@ -169,6 +179,8 @@ export class PartyRoomDO extends DurableObject<Env> {
       chat: state.chat.slice(-MAX_CHAT_HISTORY),
       lastOutcome: state.lastOutcome,
       rankedCountdownEndsAt: state.rankedCountdownEndsAt ?? null,
+      nextGameVotes: state.nextGameVotes ?? {},
+      rematchReadyIds: state.rematchReadyIds ?? [],
     };
   }
 
@@ -497,6 +509,44 @@ export class PartyRoomDO extends DurableObject<Env> {
     this.startTickLoop(def.tickRateHz ?? 4);
   }
 
+  private cleanupPlayerPartyQol(state: PersistedRoomState, playerId: string): void {
+    if (state.nextGameVotes && playerId in state.nextGameVotes) {
+      delete state.nextGameVotes[playerId];
+    }
+    if (Array.isArray(state.rematchReadyIds)) {
+      state.rematchReadyIds = state.rematchReadyIds.filter((id) => id !== playerId);
+    } else {
+      state.rematchReadyIds = [];
+    }
+  }
+
+  private switchGameInternal(state: PersistedRoomState, catalogEntry: GameCatalogEntry): void {
+    this.resetMatchToWaiting(state);
+    state.gameId = catalogEntry.id;
+    state.lastOutcome = null;
+    state.nextGameVotes = {};
+    state.rematchReadyIds = [];
+    this.rebalanceOverflowToSpectators(state);
+    // Fill open slots from spectator bench if switching to larger game
+    while (state.players.length < this.getMaxPlayers(state) && state.spectators.length > 0) {
+      const promoted = state.spectators.shift()!;
+      state.players.push({
+        playerId: promoted.playerId,
+        nickname: promoted.nickname,
+        avatarConfig: promoted.avatarConfig,
+        seatIndex: state.players.length,
+        isHost: false,
+        isBot: false,
+        ready: false,
+        connectionStatus: promoted.connectionStatus,
+        standInActive: false,
+        inVoice: promoted.inVoice,
+        voiceMuted: promoted.voiceMuted,
+      });
+    }
+    this.reindexSeats(state);
+  }
+
   private resetMatchToWaiting(state: PersistedRoomState): void {
     this.stopTickLoop();
     state.status = 'waiting';
@@ -505,6 +555,8 @@ export class PartyRoomDO extends DurableObject<Env> {
     state.matchStartedAt = null;
     state.matchPlayerMeta = {};
     state.rankedCountdownEndsAt = null;
+    state.nextGameVotes = {};
+    state.rematchReadyIds = [];
     if (state.departedMidMatchIds.length > 0) {
       const departed = new Set(state.departedMidMatchIds);
       state.players = state.players.filter((p) => !departed.has(p.playerId));
@@ -546,6 +598,8 @@ export class PartyRoomDO extends DurableObject<Env> {
     state.matchStartedAt = nowMs;
     state.matchPlayerMeta = matchPlayerMeta;
     state.rankedCountdownEndsAt = null;
+    state.nextGameVotes = {};
+    state.rematchReadyIds = [];
     state.gameState = def.createInitialState(
       state.players.map((p) => ({
         playerId: p.playerId,
@@ -990,6 +1044,7 @@ export class PartyRoomDO extends DurableObject<Env> {
         if (sIdx >= 0) {
           state.spectators.splice(sIdx, 1);
         }
+        this.cleanupPlayerPartyQol(state, pid);
         this.reassignHostIfNeeded(state);
         if (state.status !== 'playing') {
           this.reindexSeats(state);
@@ -1092,6 +1147,8 @@ export class PartyRoomDO extends DurableObject<Env> {
         matchStartedAt: null,
         matchPlayerMeta: {},
         rankedCountdownEndsAt: null,
+        nextGameVotes: {},
+        rematchReadyIds: [],
       };
       this.saveState();
       return Response.json({ ok: true });
@@ -1341,32 +1398,83 @@ export class PartyRoomDO extends DurableObject<Env> {
         this.sendToSocket(ws, { type: 'ERROR', code: 'UNKNOWN_GAME', message: 'Game not found' });
         return;
       }
-      this.resetMatchToWaiting(state);
-      state.gameId = catalogEntry.id;
-      state.lastOutcome = null;
-      this.rebalanceOverflowToSpectators(state);
-      // Fill open slots from spectator bench if switching to larger game
-      while (state.players.length < this.getMaxPlayers(state) && state.spectators.length > 0) {
-        const promoted = state.spectators.shift()!;
-        state.players.push({
-          playerId: promoted.playerId,
-          nickname: promoted.nickname,
-          avatarConfig: promoted.avatarConfig,
-          seatIndex: state.players.length,
-          isHost: false,
-          isBot: false,
-          ready: false,
-          connectionStatus: promoted.connectionStatus,
-          standInActive: false,
-          inVoice: promoted.inVoice,
-          voiceMuted: promoted.voiceMuted,
-        });
-      }
-      this.reindexSeats(state);
-      this.saveState();
+      this.switchGameInternal(state, catalogEntry);
       this.pushSystemChat(`Game switched to ${catalogEntry.title[state.locale]}`);
+      this.saveState();
       this.broadcastRoomState();
       await this.syncLobbyRegistry();
+      return;
+    }
+
+    if (msg.type === 'VOTE_NEXT_GAME') {
+      if (state.mode === 'ranked' || state.status === 'playing') return;
+      const isSeatedHuman = state.players.some((p) => p.playerId === att.playerId && !p.isBot);
+      if (!isSeatedHuman) return;
+
+      const catalogEntry = getGameById(msg.gameId);
+      if (!catalogEntry) {
+        this.sendToSocket(ws, { type: 'ERROR', code: 'UNKNOWN_GAME', message: 'Game not found' });
+        return;
+      }
+
+      state.nextGameVotes = state.nextGameVotes ?? {};
+      state.nextGameVotes[att.playerId] = catalogEntry.id;
+
+      const onlineHumanIds = new Set(
+        state.players
+          .filter((p) => !p.isBot && p.connectionStatus === 'online')
+          .map((p) => p.playerId),
+      );
+      const onlineHumans = onlineHumanIds.size;
+      const votesForGame = Object.entries(state.nextGameVotes).filter(
+        ([pid, gid]) => onlineHumanIds.has(pid) && gid === catalogEntry.id,
+      ).length;
+      const thresholdMet =
+        onlineHumans === 1 ? votesForGame >= 1 : onlineHumans > 1 && votesForGame > onlineHumans / 2;
+
+      if (thresholdMet) {
+        this.switchGameInternal(state, catalogEntry);
+        this.pushSystemChat(`Game switched to ${catalogEntry.title[state.locale]} (vote passed)`);
+        this.saveState();
+        this.broadcastRoomState();
+        await this.syncLobbyRegistry();
+        return;
+      }
+
+      this.saveState();
+      this.broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'REMATCH_READY') {
+      if (state.mode === 'ranked' || state.status === 'playing') return;
+      const isSeatedHuman = state.players.some((p) => p.playerId === att.playerId && !p.isBot);
+      if (!isSeatedHuman) return;
+
+      const readySet = new Set(Array.isArray(state.rematchReadyIds) ? state.rematchReadyIds : []);
+      if (msg.ready) {
+        readySet.add(att.playerId);
+      } else {
+        readySet.delete(att.playerId);
+      }
+      state.rematchReadyIds = Array.from(readySet);
+
+      const onlineHumans = state.players.filter(
+        (p) => !p.isBot && p.connectionStatus === 'online',
+      );
+      const def = getRegisteredGame(state.gameId);
+      if (
+        def &&
+        onlineHumans.length >= 2 &&
+        onlineHumans.every((p) => readySet.has(p.playerId)) &&
+        state.players.length >= def.minPlayers
+      ) {
+        const started = await this.startMatchInternal(state);
+        if (started) return;
+      }
+
+      this.saveState();
+      this.broadcastRoomState();
       return;
     }
 
@@ -1474,6 +1582,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       state.spectators = state.spectators.filter((s) => s.playerId !== msg.playerId);
       delete state.disconnects[msg.playerId];
       delete state.reconnectTokens[msg.playerId];
+      this.cleanupPlayerPartyQol(state, msg.playerId);
       this.reindexSeats(state);
 
       const targetWs = this.findSocketByPlayerId(msg.playerId);
@@ -1718,6 +1827,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       }
       delete state.disconnects[att.playerId];
       delete state.reconnectTokens[att.playerId];
+      this.cleanupPlayerPartyQol(state, att.playerId);
       this.reassignHostIfNeeded(state);
       if (state.status !== 'playing') {
         this.reindexSeats(state);

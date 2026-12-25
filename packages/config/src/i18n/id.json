@@ -8,7 +8,15 @@
     "soundOff": "Bisukan",
     "editProfile": "Ubah Profil",
     "accountGuest": "Guest",
-    "accountUser": "Akun Terverifikasi"
+    "accountUser": "Akun Terverifikasi",
+    "bgmOn": "Musik Aktif",
+    "bgmOff": "Musik Mati",
+    "profileStats": "Profil & Statistik",
+    "invites": "Undangan",
+    "noInvites": "Belum ada undangan room masuk.",
+    "acceptInvite": "Gabung",
+    "dismissInvite": "Abaikan",
+    "invitedYou": "{name} mengundangmu ke room {code}"
   },
   "hero": {
     "greeting": "Halo, {name}",
@@ -147,6 +155,35 @@
     "visorShades": "Kacamata",
     "visorCyclops": "Mono"
   },
+  "guide": {
+    "button": "Cara Main",
+    "title": "Panduan Bermain",
+    "objective": "Tujuan",
+    "controlsDesktop": "Kontrol Desktop",
+    "controlsMobile": "Kontrol HP",
+    "rules": "Aturan Utama",
+    "proTip": "Tips Pro",
+    "gotIt": "Mengerti!"
+  },
+  "profilePage": {
+    "title": "Profil & Statistik",
+    "subtitle": "Ringkasan performa permainan, rating Ranked, dan riwayat pertandingan terbarumu.",
+    "totalMatches": "Total Match",
+    "wins": "Menang",
+    "winRate": "Win Rate",
+    "favoriteGame": "Game Favorit",
+    "rankedRatings": "Rating Ranked",
+    "recentMatches": "Riwayat Match Terbaru",
+    "emptyHistory": "Belum ada riwayat pertandingan. Mulai main untuk mencatat statistikmu!",
+    "playNow": "Main Sekarang",
+    "modeSolo": "Solo",
+    "modeParty": "Party",
+    "modePublic": "Publik",
+    "modeRanked": "Ranked",
+    "rankLabel": "Peringkat #{rank}",
+    "viewProfile": "Lihat Profil",
+    "editAvatar": "Ubah Avatar"
+  },
   "room": {
     "codeLabel": "KODE ROOM",
     "copyCode": "Salin Kode",
@@ -185,7 +222,12 @@
     "chatPlaceholder": "Ketik pesan santai...",
     "send": "Kirim",
     "emptyChat": "Belum ada pesan. Sapa dulu pakai emote atau chat!",
-    "quickEmote": "Emote Cepat"
+    "quickEmote": "Emote Cepat",
+    "shareWhatsApp": "Bagikan ke WhatsApp",
+    "rematchReady": "Siap Rematch",
+    "rematchWaiting": "Menunggu Rematch ({ready}/{total})",
+    "voteNextGame": "Vote Game Berikutnya",
+    "votesCount": "{count}/{needed} vote"
   },
   "voice": {
     "title": "Voice Chat Room (WebRTC Mesh)",

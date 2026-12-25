@@ -7,14 +7,17 @@ import {
   createMulberry32,
   scheduleNextBotActionDelay,
   type BotDifficulty,
+  type GameOutcome,
   type PlayerSlot,
 } from '@arenaverse/game-sdk';
 import { ArcadeButton } from '@arenaverse/ui';
-import { ArrowLeft, Bot, Play, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Bot, HelpCircle, Play, RotateCcw } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
+import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { GameStageRenderer } from '@/components/GameStageRenderer';
 import { getClientGameDefinition } from '@/lib/client-game-registry';
+import { recordLocalMatch } from '@/lib/history-store';
 import { useSession } from '@/lib/session';
 
 const BOT_NAMES = ['Budi Bot', 'Sari AI', 'Raka CPU', 'Tika Bot', 'Dimas AI'];
@@ -38,6 +41,7 @@ export default function UniversalSoloPage({
   const router = useRouter();
   const { playerId, nickname, avatarSerialized, locale, t } = useSession();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const catalog = getGameById(gameId);
   const def = getClientGameDefinition(gameId);
@@ -46,18 +50,39 @@ export default function UniversalSoloPage({
 
   const [difficulty, setDifficulty] = useState<BotDifficulty>('medium');
   const [botCount, setBotCount] = useState(Math.max(minBots, Math.min(2, maxBots)));
-  const [view, setView] = useState<{ phase?: string } | null>(null);
+  const [view, setView] = useState<{ phase?: string; outcome?: GameOutcome | null } | null>(null);
   const stateRef = useRef<unknown | null>(null);
   const matchPlayerIdRef = useRef<string>(playerId);
+  const matchIdRef = useRef<string>('');
+  const recordedRef = useRef<boolean>(false);
   const botScheduleRef = useRef<Record<string, number>>({});
   const seedRef = useRef<number>(1);
   const lastTickRef = useRef<number>(0);
+
+  const maybeRecordOutcome = (nextView: { phase?: string; outcome?: GameOutcome | null }) => {
+    if (nextView.phase !== 'finished' || !nextView.outcome || recordedRef.current) return;
+    const meRank = nextView.outcome.rankings.find((r) => r.playerId === matchPlayerIdRef.current);
+    if (!meRank) return;
+    recordedRef.current = true;
+    recordLocalMatch({
+      id: matchIdRef.current || `solo-${gameId}-${Date.now()}`,
+      gameId,
+      mode: 'solo',
+      rank: meRank.rank,
+      totalPlayers: nextView.outcome.rankings.length,
+      score: meRank.score,
+      won: meRank.rank === 1,
+      playedAt: new Date().toISOString(),
+    });
+  };
 
   const startGame = () => {
     if (!def) return;
     const nowMs = Date.now();
     const activePid = playerId;
     matchPlayerIdRef.current = activePid;
+    matchIdRef.current = `solo-${gameId}-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
+    recordedRef.current = false;
 
     const players: PlayerSlot[] = [
       {
@@ -87,7 +112,7 @@ export default function UniversalSoloPage({
     stateRef.current = initial;
     botScheduleRef.current = {};
     lastTickRef.current = nowMs;
-    setView(def.projectStateForPlayer(initial, activePid) as { phase?: string });
+    setView(def.projectStateForPlayer(initial, activePid) as { phase?: string; outcome?: GameOutcome | null });
   };
 
   useEffect(() => {
@@ -120,7 +145,12 @@ export default function UniversalSoloPage({
       }
 
       stateRef.current = next;
-      setView(def.projectStateForPlayer(next, matchPlayerIdRef.current) as { phase?: string });
+      const projected = def.projectStateForPlayer(next, matchPlayerIdRef.current) as {
+        phase?: string;
+        outcome?: GameOutcome | null;
+      };
+      maybeRecordOutcome(projected);
+      setView(projected);
     }, intervalMs);
 
     return () => window.clearInterval(timer);
@@ -133,7 +163,12 @@ export default function UniversalSoloPage({
     if (!check.ok) return;
     const next = def.applyAction(stateRef.current, activePid, action, Date.now());
     stateRef.current = next;
-    setView(def.projectStateForPlayer(next, activePid) as { phase?: string });
+    const projected = def.projectStateForPlayer(next, activePid) as {
+      phase?: string;
+      outcome?: GameOutcome | null;
+    };
+    maybeRecordOutcome(projected);
+    setView(projected);
   };
 
   const botCounts = Array.from({ length: maxBots - minBots + 1 }, (_, i) => minBots + i);
@@ -148,7 +183,11 @@ export default function UniversalSoloPage({
             <ArrowLeft size={16} />
             {t('blitz.backLobby')}
           </ArcadeButton>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <ArcadeButton id="solo-guide-btn" variant="secondary" size="sm" onClick={() => setGuideOpen(true)}>
+              <HelpCircle size={14} />
+              {t('guide.button')}
+            </ArcadeButton>
             {view && def && (
               <ArcadeButton id="solo-restart-btn" variant="secondary" size="sm" onClick={startGame}>
                 <RotateCcw size={14} />
@@ -244,6 +283,7 @@ export default function UniversalSoloPage({
       </main>
 
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <HowToPlayModal gameId={guideOpen ? gameId : null} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

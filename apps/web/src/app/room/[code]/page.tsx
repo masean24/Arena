@@ -33,15 +33,19 @@ import {
   PhoneOff,
   Play,
   Send,
+  Share2,
   Square,
   Trash2,
   Trophy,
   Volume2,
   Wifi,
+  HelpCircle,
 } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
+import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { GameStageRenderer } from '@/components/GameStageRenderer';
+import { recordLocalMatch } from '@/lib/history-store';
 import { useSession } from '@/lib/session';
 import { getRealtimeWsUrl } from '@/lib/realtime-client';
 
@@ -56,6 +60,8 @@ export default function PartyRoomPage({
   const { ready, playerId, nickname, avatarSerialized, locale, ensureToken, t } = useSession();
 
   const [profileOpen, setProfileOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [recentEmotes, setRecentEmotes] = useState<Array<{ id: string; nickname: string; text: string }>>([]);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [selfId, setSelfId] = useState(playerId);
   const [isSpectator, setIsSpectator] = useState(false);
@@ -193,6 +199,26 @@ export default function PartyRoomPage({
             setGameView((prev) =>
               prev ? { ...prev, phase: 'finished', outcome: msg.outcome } : { phase: 'finished', outcome: msg.outcome },
             );
+            const meRank = msg.outcome.rankings.find((r) => r.playerId === selfIdRef.current);
+            if (meRank) {
+              const mmrList = msg.outcome.matchSummary?.mmrChanges as
+                | Array<{ playerId: string; mmrDelta: number }>
+                | undefined;
+              const myMmr = Array.isArray(mmrList)
+                ? mmrList.find((c) => c.playerId === selfIdRef.current)
+                : undefined;
+              recordLocalMatch({
+                id: `room-${code}-${msg.gameId}-${Date.now()}`,
+                gameId: msg.gameId,
+                mode: msg.room.mode ?? (msg.room.visibility === 'public' ? 'public' : 'party'),
+                rank: meRank.rank,
+                totalPlayers: msg.outcome.rankings.length,
+                score: meRank.score,
+                won: meRank.rank === 1,
+                mmrDelta: myMmr?.mmrDelta,
+                playedAt: new Date().toISOString(),
+              });
+            }
           } else if (msg.type === 'CHAT_MESSAGE') {
             setRoom((prev) =>
               prev ? { ...prev, chat: [...prev.chat.slice(-59), msg.message] } : prev,
@@ -203,6 +229,11 @@ export default function PartyRoomPage({
               ...prev,
               [msg.playerId]: { text: msg.text, nonce: msg.at },
             }));
+            const eid = `${msg.playerId}-${msg.at}`;
+            setRecentEmotes((prev) => [...prev.slice(-3), { id: eid, nickname: msg.nickname, text: msg.text }]);
+            window.setTimeout(() => {
+              setRecentEmotes((prev) => prev.filter((item) => item.id !== eid));
+            }, 2800);
           } else if (msg.type === 'VOICE_SIGNAL') {
             voiceRef.current?.handleSignal(msg.fromPlayerId, msg.payload).catch(() => undefined);
           } else if (msg.type === 'PONG') {
@@ -325,6 +356,23 @@ export default function PartyRoomPage({
     window.setTimeout(() => setCopiedType(null), 1600);
   };
 
+  const handleShare = async () => {
+    const link = `${window.location.origin}/join/${code}`;
+    const text =
+      locale === 'en'
+        ? `Join my ${BRAND.name} party room (${code})! ${link}`
+        : `Yuk mabar di Party Room ${BRAND.name} (${code})! ${link}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${BRAND.name} — ${code}`, text, url: link });
+        return;
+      } catch {
+        // User canceled or unsupported — fall through to WhatsApp share
+      }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = chatInput.trim();
@@ -408,6 +456,10 @@ export default function PartyRoomPage({
               {copiedType === 'link' ? <Check size={14} /> : <Link2 size={14} />}
               {t('room.copyLink')}
             </ArcadeButton>
+            <ArcadeButton id="room-share-btn" variant="emerald" size="sm" onClick={handleShare}>
+              <Share2 size={14} />
+              {t('room.shareWhatsApp')}
+            </ArcadeButton>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -451,13 +503,35 @@ export default function PartyRoomPage({
         ) : (
           <div className="av-room-grid">
             {/* Main Stage */}
-            <section className="av-stage-panel">
+            <section className="av-stage-panel" style={{ position: 'relative' }}>
+              {room.status === 'playing' && recentEmotes.length > 0 && (
+                <div className="av-ingame-emotes" aria-live="polite">
+                  {recentEmotes.map((em) => (
+                    <div key={em.id} className="av-ingame-emote-pill">
+                      {em.nickname}: {em.text}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Game Switcher Strip */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--av-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    {t('room.switchGame')}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--av-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      {t('room.switchGame')}
+                    </span>
+                    <ArcadeButton
+                      id="room-guide-btn"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setGuideOpen(true)}
+                      title={t('guide.button')}
+                    >
+                      <HelpCircle size={14} />
+                      {t('guide.button')}
+                    </ArcadeButton>
+                  </div>
                   {!isHost && (
                     <span style={{ fontSize: '0.78rem', color: 'var(--av-text-dim)' }}>
                       {t('room.hostOnlySwitch')}
@@ -581,6 +655,54 @@ export default function PartyRoomPage({
                           </span>
                         );
                       })}
+                    </div>
+                  )}
+                  {room.mode !== 'ranked' && (
+                    <div className="av-vote-bar">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                        <strong style={{ fontSize: '0.84rem', color: 'var(--av-text)' }}>
+                          {t('room.voteNextGame')}
+                        </strong>
+                        {!isSpectator && (() => {
+                          const readyList = room.rematchReadyIds ?? [];
+                          const amReady = readyList.includes(selfId);
+                          const humanOnline = room.players.filter((p) => !p.isBot && p.connectionStatus === 'online').length;
+                          return (
+                            <ArcadeButton
+                              id="room-rematch-ready-btn"
+                              variant={amReady ? 'emerald' : 'secondary'}
+                              size="sm"
+                              onClick={() => sendWs({ type: 'REMATCH_READY', ready: !amReady })}
+                            >
+                              {amReady
+                                ? `${t('room.rematchReady')} (${readyList.length}/${Math.max(1, humanOnline)})`
+                                : `${t('room.rematchWaiting')} (${readyList.length}/${Math.max(1, humanOnline)})`}
+                            </ArcadeButton>
+                          );
+                        })()}
+                      </div>
+                      <div className="av-filter-bar">
+                        {GAMES_CATALOG.filter((g) => g.status === 'playable').map((g) => {
+                          const votes = Object.values(room.nextGameVotes ?? {}).filter((id) => id === g.id).length;
+                          const myVote = room.nextGameVotes?.[selfId] === g.id;
+                          return (
+                            <button
+                              key={g.id}
+                              id={`vote-game-${g.id}`}
+                              type="button"
+                              className="av-chip"
+                              data-active={myVote}
+                              onClick={() => {
+                                sfx.click();
+                                sendWs({ type: 'VOTE_NEXT_GAME', gameId: g.id });
+                              }}
+                            >
+                              {g.title[locale]}
+                              {votes > 0 ? ` (${votes})` : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </>
@@ -1006,6 +1128,10 @@ export default function PartyRoomPage({
             avatarConfig: JSON.stringify(newAvatar),
           });
         }}
+      />
+      <HowToPlayModal
+        gameId={guideOpen && room ? room.gameId : null}
+        onClose={() => setGuideOpen(false)}
       />
       {toast && <div className="av-toast">{toast}</div>}
     </div>
