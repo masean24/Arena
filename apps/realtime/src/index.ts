@@ -5,8 +5,9 @@ import {
   getMaxPlayersForRoom,
   sanitizeNickname,
 } from '@arenaverse/config';
+import { CURRENT_SEASON_ID, getRankTier, type LeaderboardEntry } from '@arenaverse/db';
 import type { PublicRoomSummary } from '@arenaverse/game-sdk';
-import { extractBearerToken, signGuestToken, verifyToken } from './auth';
+import { extractBearerToken, signGuestToken, verifyAnyToken } from './auth';
 import type { Env } from './env';
 import { LobbyRegistryDO } from './lobby-registry-do';
 import { PartyRoomDO } from './party-room-do';
@@ -28,6 +29,11 @@ const CreateRoomSchema = z.object({
 
 const QuickMatchSchema = z.object({
   gameId: z.string().min(2).max(40).default('warmup-blitz'),
+  locale: z.enum(['id', 'en']).default('id'),
+});
+
+const RankedMatchSchema = z.object({
+  gameId: z.string().min(2).max(40).default('color-clash'),
   locale: z.enum(['id', 'en']).default('id'),
 });
 
@@ -66,10 +72,16 @@ function getRoomStub(env: Env, code: string) {
 async function createAllocatedRoom(
   env: Env,
   host: { playerId: string; nickname: string },
-  params: { gameId: string; visibility: 'private' | 'public'; locale: 'id' | 'en' },
-): Promise<{ code: string; roomId: string }> {
+  params: {
+    gameId: string;
+    visibility: 'private' | 'public';
+    mode?: 'party' | 'public' | 'ranked';
+    locale: 'id' | 'en';
+  },
+): Promise<{ code: string; roomId: string; mode: 'party' | 'public' | 'ranked' }> {
   const catalog = getGameById(params.gameId);
   const safeGameId = catalog ? catalog.id : 'warmup-blitz';
+  const mode = params.mode ?? (params.visibility === 'public' ? 'public' : 'party');
   const maxPlayers = getMaxPlayersForRoom(safeGameId, params.visibility);
   const lobby = getLobbyStub(env, env.REGION || BRAND.defaultRegion);
 
@@ -79,6 +91,7 @@ async function createAllocatedRoom(
     body: JSON.stringify({
       gameId: safeGameId,
       visibility: params.visibility,
+      mode,
       locale: params.locale,
       region: env.REGION || BRAND.defaultRegion,
       hostNickname: host.nickname,
@@ -98,6 +111,7 @@ async function createAllocatedRoom(
       code,
       gameId: safeGameId,
       visibility: params.visibility,
+      mode,
       locale: params.locale,
       region: env.REGION || BRAND.defaultRegion,
       hostPlayerId: host.playerId,
@@ -105,7 +119,19 @@ async function createAllocatedRoom(
     }),
   });
 
-  return { code, roomId };
+  return { code, roomId, mode };
+}
+
+interface SupabaseLeaderboardRow {
+  user_id: string;
+  game_id: string;
+  season_id: string;
+  mmr: number;
+  wins: number;
+  losses: number;
+  games_played: number;
+  peak_mmr: number;
+  profiles?: { nickname?: string; avatar_config?: unknown } | Array<{ nickname?: string; avatar_config?: unknown }> | null;
 }
 
 export default {
@@ -156,7 +182,7 @@ export default {
       });
     }
 
-    // Public Room Browser
+    // Public Room Browser (casual rooms only; excludes Ranked)
     if (req.method === 'GET' && url.pathname === '/api/rooms') {
       const lobby = getLobbyStub(env, region);
       const q = new URLSearchParams();
@@ -179,10 +205,70 @@ export default {
       return jsonWithCors(req, env, data, res.status);
     }
 
+    // Seasonal Leaderboard (Supabase REST when configured, Edge SQLite fallback otherwise)
+    if (req.method === 'GET' && url.pathname === '/api/leaderboard') {
+      const gameId = url.searchParams.get('gameId') || 'color-clash';
+      const seasonId = url.searchParams.get('seasonId') || CURRENT_SEASON_ID;
+
+      if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+        try {
+          const base = env.SUPABASE_URL.replace(/\/$/, '');
+          const restUrl =
+            `${base}/rest/v1/game_ratings?select=user_id,game_id,season_id,mmr,wins,losses,games_played,peak_mmr,profiles(nickname,avatar_config)` +
+            `&game_id=eq.${encodeURIComponent(gameId)}&season_id=eq.${encodeURIComponent(seasonId)}&order=mmr.desc,wins.desc&limit=50`;
+          const supaRes = await fetch(restUrl, {
+            headers: {
+              apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+              Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+            },
+          });
+          if (supaRes.ok) {
+            const rows = (await supaRes.json()) as SupabaseLeaderboardRow[];
+            const entries: LeaderboardEntry[] = rows.map((r, idx) => {
+              const prof = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+              const mmr = Number(r.mmr);
+              return {
+                rank: idx + 1,
+                userId: r.user_id,
+                nickname: prof?.nickname ?? 'Player',
+                avatarConfig:
+                  typeof prof?.avatar_config === 'string'
+                    ? prof.avatar_config
+                    : JSON.stringify(prof?.avatar_config ?? {}),
+                gameId: r.game_id,
+                seasonId: r.season_id,
+                mmr,
+                wins: Number(r.wins),
+                losses: Number(r.losses),
+                gamesPlayed: Number(r.games_played),
+                peakMmr: Number(r.peak_mmr),
+                tier: getRankTier(mmr).id,
+              };
+            });
+            return jsonWithCors(req, env, { gameId, seasonId, source: 'supabase', entries });
+          }
+        } catch {
+          // Fall through cleanly to edge SQLite ratings
+        }
+      }
+
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch(
+        `https://internal/leaderboard?gameId=${encodeURIComponent(gameId)}&seasonId=${encodeURIComponent(seasonId)}`,
+      );
+      const data = (await res.json()) as { entries?: LeaderboardEntry[] };
+      return jsonWithCors(req, env, {
+        gameId,
+        seasonId,
+        source: 'edge',
+        entries: data.entries ?? [],
+      });
+    }
+
     // Create Room
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       const token = extractBearerToken(req);
-      const identity = token ? await verifyToken(token, env.GUEST_JWT_SECRET) : null;
+      const identity = token ? await verifyAnyToken(token, env) : null;
       if (!identity) {
         return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
       }
@@ -197,17 +283,20 @@ export default {
         return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
       }
       try {
-        const created = await createAllocatedRoom(env, identity, parsed.data);
+        const created = await createAllocatedRoom(env, identity, {
+          ...parsed.data,
+          mode: parsed.data.visibility === 'public' ? 'public' : 'party',
+        });
         return jsonWithCors(req, env, created, 201);
       } catch {
         return jsonWithCors(req, env, { error: 'ROOM_CREATE_FAILED' }, 503);
       }
     }
 
-    // Quick Match
+    // Quick Match (Casual Public)
     if (req.method === 'POST' && url.pathname === '/api/matchmaking/quick') {
       const token = extractBearerToken(req);
-      const identity = token ? await verifyToken(token, env.GUEST_JWT_SECRET) : null;
+      const identity = token ? await verifyAnyToken(token, env) : null;
       if (!identity) {
         return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
       }
@@ -233,6 +322,72 @@ export default {
       const created = await createAllocatedRoom(env, identity, {
         gameId: parsed.data.gameId,
         visibility: 'public',
+        mode: 'public',
+        locale: parsed.data.locale,
+      });
+      return jsonWithCors(req, env, { ...created, matchedExisting: false }, 201);
+    }
+
+    // Ranked Matchmaking (100% Human-Only; requires signed-in Supabase user JWT)
+    if (req.method === 'POST' && url.pathname === '/api/matchmaking/ranked') {
+      const token = extractBearerToken(req);
+      const identity = token ? await verifyAnyToken(token, env) : null;
+      if (!identity) {
+        return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
+      }
+      if (identity.tier !== 'user') {
+        return jsonWithCors(
+          req,
+          env,
+          {
+            error: 'ACCOUNT_REQUIRED',
+            message: 'Ranked mode requires an account (100% Human-Only).',
+          },
+          403,
+        );
+      }
+
+      let raw: unknown = {};
+      try {
+        raw = await req.json();
+      } catch {
+        // Defaults allowed
+      }
+      const parsed = RankedMatchSchema.safeParse(raw);
+      if (!parsed.success) {
+        return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
+      }
+
+      const catalog = getGameById(parsed.data.gameId);
+      if (!catalog || !catalog.rankedEnabled) {
+        return jsonWithCors(
+          req,
+          env,
+          {
+            error: 'GAME_NOT_RANKED',
+            message: 'This game does not support Ranked mode.',
+          },
+          400,
+        );
+      }
+
+      const lobby = getLobbyStub(env, region);
+      const lookupRes = await lobby.fetch(
+        `https://internal/ranked-match?gameId=${encodeURIComponent(catalog.id)}&locale=${encodeURIComponent(parsed.data.locale)}`,
+      );
+      const { room } = (await lookupRes.json()) as { room: PublicRoomSummary | null };
+      if (room) {
+        return jsonWithCors(req, env, {
+          code: room.code,
+          roomId: room.roomId,
+          mode: 'ranked',
+          matchedExisting: true,
+        });
+      }
+      const created = await createAllocatedRoom(env, identity, {
+        gameId: catalog.id,
+        visibility: 'public',
+        mode: 'ranked',
         locale: parsed.data.locale,
       });
       return jsonWithCors(req, env, { ...created, matchedExisting: false }, 201);
@@ -245,7 +400,12 @@ export default {
         return jsonWithCors(req, env, { error: 'INVALID_CODE' }, 400);
       }
       const token = url.searchParams.get('token') ?? '';
-      const identity = await verifyToken(token, env.GUEST_JWT_SECRET);
+      const fallbackLocale = url.searchParams.get('locale') === 'en' ? 'en' : 'id';
+      const identity = await verifyAnyToken(token, env, {
+        nickname: url.searchParams.get('nickname') ?? undefined,
+        avatarConfig: url.searchParams.get('avatarConfig') ?? undefined,
+        locale: fallbackLocale,
+      });
       if (!identity) {
         return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
       }

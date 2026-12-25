@@ -3,6 +3,7 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   transpilePackages: [
     '@arenaverse/config',
+    '@arenaverse/db',
     '@arenaverse/game-sdk',
     '@arenaverse/ui',
     '@arenaverse/game-color-clash',

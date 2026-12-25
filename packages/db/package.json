@@ -1,0 +1,20 @@
+{
+  "name": "@arenaverse/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./mmr": "./src/mmr.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}

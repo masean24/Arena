@@ -2,9 +2,13 @@
   "nav": {
     "lobby": "Lobby",
     "publicRooms": "Room Publik",
+    "leaderboard": "Leaderboard",
+    "friends": "Teman",
     "soundOn": "Suara Aktif",
     "soundOff": "Bisukan",
-    "editProfile": "Ubah Profil"
+    "editProfile": "Ubah Profil",
+    "accountGuest": "Guest",
+    "accountUser": "Akun Terverifikasi"
   },
   "hero": {
     "greeting": "Halo, {name}",
@@ -12,6 +16,7 @@
     "subheadline": "Game kartu, papan, party, dan 3D disatukan di satu web. Tanpa login ribet, pindah game tanpa bikin kode baru.",
     "createParty": "Buat Party Room",
     "quickMatch": "Quick Match",
+    "rankedQueue": "Ranked (Human)",
     "codePlaceholder": "KODE 6 HURUF",
     "join": "Gabung",
     "edgeLabel": "Edge APAC",
@@ -36,6 +41,71 @@
     "playersRange": "{min}–{max} pemain",
     "rankedTag": "Ranked",
     "spectateRotate": "Spectate & Rotasi"
+  },
+  "ranked": {
+    "badge": "Ranked · Human-Only",
+    "noBotsNote": "100% pemain manusia, tanpa bot & tanpa Stand-in Bot.",
+    "accountRequired": "Mode Ranked membutuhkan akun terverifikasi (100% Human-Only).",
+    "upgradeNow": "Upgrade Akun",
+    "queueing": "Mencari lawan...",
+    "playRanked": "Ranked"
+  },
+  "leaderboard": {
+    "title": "Papan Peringkat Musiman",
+    "subtitle": "Klasemen MMR kompetitif 100% pemain manusia di seluruh game Ranked ArenaVerse.",
+    "season": "Season 1",
+    "rank": "#",
+    "player": "Pemain",
+    "tier": "Tier",
+    "mmr": "MMR",
+    "record": "M / K",
+    "emptyTitle": "Belum ada hasil Ranked di game ini",
+    "emptyBody": "Jadilah pemain pertama yang bertanding di Ranked Season 1 dan raih puncak klasemen!",
+    "refresh": "Muat Ulang",
+    "playRankedCta": "Antre Ranked",
+    "sourceEdge": "Data Edge APAC",
+    "sourceSupabase": "Data Supabase DB"
+  },
+  "friends": {
+    "title": "Teman & Akun",
+    "subtitle": "Upgrade dari Guest untuk menyimpan MMR, daftar teman lintas perangkat, dan undangan cepat.",
+    "guestBannerTitle": "Bermain sebagai Guest",
+    "guestBannerBody": "Main santai tanpa login. Upgrade akun kapan saja untuk membuka mode Ranked (Human-Only) & menyimpan daftar teman.",
+    "userBannerTitle": "Akun Terhubung",
+    "upgradeCta": "Upgrade Akun",
+    "signOut": "Keluar Akun",
+    "searchPlaceholder": "Cari username teman...",
+    "addFriend": "Tambah",
+    "pendingTitle": "Permintaan Pertemanan",
+    "friendsTitle": "Daftar Teman",
+    "inviteRoom": "Undang ke Room",
+    "inviteCopied": "Room dibuat & link undangan disalin!",
+    "emptyFriends": "Belum ada teman tersimpan. Cari username teman atau bagikan link Party Room di bawah.",
+    "quickInviteTitle": "Undangan Party Instan",
+    "quickInviteDesc": "Bisa dipakai langsung meski mode Guest: buat private room & bagikan link ke WhatsApp atau Discord.",
+    "createAndCopy": "Buat Party & Salin Link",
+    "copyMyId": "Salin ID Pemain",
+    "accept": "Terima",
+    "decline": "Tolak",
+    "remove": "Hapus",
+    "notFound": "Username tidak ditemukan.",
+    "requestSent": "Permintaan pertemanan terkirim!"
+  },
+  "account": {
+    "modalTitle": "Upgrade Akun ArenaVerse",
+    "modalSubtitle": "Simpan nickname & avatarmu sekarang, lalu buka Ranked MMR (100% Human-Only) dan daftar teman lintas perangkat.",
+    "emailLabel": "Email",
+    "emailPlaceholder": "kamu@contoh.com",
+    "sendMagicLink": "Kirim Magic Link",
+    "magicLinkSent": "Link masuk sudah dikirim ke emailmu! Cek inbox atau folder spam.",
+    "orDivider": "atau",
+    "continueGoogle": "Lanjutkan dengan Google",
+    "preservesProfile": "Nickname & desain avatarmu saat ini akan otomatis dibawa ke akun barumu.",
+    "notConfiguredTitle": "Mode Lokal / Supabase Belum Terhubung",
+    "notConfiguredBody": "Konfigurasi NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_ANON_KEY di apps/web/.env.local sesuai panduan DEPLOY.md untuk mengaktifkan login Magic Link & Google.",
+    "close": "Tutup",
+    "signedInAs": "Masuk sebagai {email}",
+    "errorGeneric": "Gagal memproses autentikasi. Coba lagi sebentar."
   },
   "browser": {
     "title": "Room Publik Aktif",
@@ -80,6 +150,9 @@
     "copied": "Disalin!",
     "private": "Private Party",
     "public": "Publik",
+    "rankedBadge": "RANKED · HUMAN-ONLY",
+    "rankedNoBotsBanner": "Mode Ranked aktif — 100% pemain manusia tanpa bot. MMR diperbarui otomatis setelah match selesai.",
+    "mmrChanges": "Perubahan MMR",
     "leave": "Keluar",
     "connecting": "Menghubungkan ke server room APAC...",
     "connectionLost": "Koneksi terputus. Mencoba menyambung kembali...",
@@ -163,6 +236,6 @@
     "rateLimited": "Terlalu cepat! Tunggu sebentar sebelum mengirim lagi."
   },
   "footer": {
-    "note": "Platform multi-game modular — Cloudflare Workers + Durable Objects & Next.js."
+    "note": "Platform multi-game modular — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }
 }

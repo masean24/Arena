@@ -6,21 +6,17 @@ import { Avatar, sfx } from '@arenaverse/ui';
 import { Volume2, VolumeX, Gamepad2 } from 'lucide-react';
 import { useSession } from '@/lib/session';
 
-export interface AvatarStudioModalProps {
-  open: boolean;
-  onClose: () => void;
-  onSaved?: () => void;
-}
+export type NavTab = 'lobby' | 'public' | 'leaderboard' | 'friends';
 
 export interface TopNavProps {
-  activeTab?: 'lobby' | 'public';
-  onTabChange?: (tab: 'lobby' | 'public') => void;
+  activeTab?: NavTab;
+  onTabChange?: (tab: NavTab) => void;
   onOpenProfile: () => void;
   showTabs?: boolean;
 }
 
 export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTabs = true }: TopNavProps) {
-  const { nickname, avatar, locale, setLocale, t } = useSession();
+  const { nickname, avatar, locale, tier, setLocale, t } = useSession();
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
@@ -66,6 +62,30 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
               }}
             >
               {t('nav.publicRooms')}
+            </button>
+            <button
+              id="nav-tab-leaderboard"
+              type="button"
+              className="av-nav-tab"
+              data-active={activeTab === 'leaderboard'}
+              onClick={() => {
+                sfx.click();
+                onTabChange('leaderboard');
+              }}
+            >
+              {t('nav.leaderboard')}
+            </button>
+            <button
+              id="nav-tab-friends"
+              type="button"
+              className="av-nav-tab"
+              data-active={activeTab === 'friends'}
+              onClick={() => {
+                sfx.click();
+                onTabChange('friends');
+              }}
+            >
+              {t('nav.friends')}
             </button>
           </nav>
         )}
@@ -114,12 +134,30 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
             type="button"
             className="av-profile-chip"
             aria-label={t('nav.editProfile')}
+            title={tier === 'user' ? t('nav.accountUser') : t('nav.accountGuest')}
             onClick={() => {
               sfx.click();
               onOpenProfile();
             }}
           >
-            <Avatar config={avatar} size={30} />
+            <span style={{ position: 'relative', display: 'inline-flex' }}>
+              <Avatar config={avatar} size={30} />
+              {tier === 'user' && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    right: -1,
+                    bottom: -1,
+                    width: 9,
+                    height: 9,
+                    borderRadius: '50%',
+                    background: 'var(--av-emerald)',
+                    border: '2px solid #101726',
+                  }}
+                />
+              )}
+            </span>
             <span className="av-profile-name">{nickname}</span>
           </button>
         </div>

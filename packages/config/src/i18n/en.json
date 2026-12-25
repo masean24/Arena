@@ -2,9 +2,13 @@
   "nav": {
     "lobby": "Lobby",
     "publicRooms": "Public Rooms",
+    "leaderboard": "Leaderboard",
+    "friends": "Friends",
     "soundOn": "Sound On",
     "soundOff": "Muted",
-    "editProfile": "Edit Profile"
+    "editProfile": "Edit Profile",
+    "accountGuest": "Guest",
+    "accountUser": "Verified Account"
   },
   "hero": {
     "greeting": "Hey, {name}",
@@ -12,6 +16,7 @@
     "subheadline": "Card, board, party, and 3D games unified in one web hub. Zero-friction guest play and instant game switching.",
     "createParty": "Create Party Room",
     "quickMatch": "Quick Match",
+    "rankedQueue": "Ranked (Human)",
     "codePlaceholder": "6-CHAR CODE",
     "join": "Join",
     "edgeLabel": "APAC Edge",
@@ -36,6 +41,71 @@
     "playersRange": "{min}–{max} players",
     "rankedTag": "Ranked",
     "spectateRotate": "Spectate & Rotate"
+  },
+  "ranked": {
+    "badge": "Ranked · Human-Only",
+    "noBotsNote": "100% human players, no bots and no Stand-in Bots.",
+    "accountRequired": "Ranked mode requires a verified account (100% Human-Only).",
+    "upgradeNow": "Upgrade Account",
+    "queueing": "Finding match...",
+    "playRanked": "Ranked"
+  },
+  "leaderboard": {
+    "title": "Seasonal Leaderboards",
+    "subtitle": "Competitive 100% human-only MMR standings across all Ranked ArenaVerse games.",
+    "season": "Season 1",
+    "rank": "#",
+    "player": "Player",
+    "tier": "Tier",
+    "mmr": "MMR",
+    "record": "W / L",
+    "emptyTitle": "No Ranked results for this game yet",
+    "emptyBody": "Be the first player to compete in Season 1 Ranked and claim the top spot!",
+    "refresh": "Refresh",
+    "playRankedCta": "Queue Ranked",
+    "sourceEdge": "APAC Edge Data",
+    "sourceSupabase": "Supabase DB Data"
+  },
+  "friends": {
+    "title": "Friends & Account",
+    "subtitle": "Upgrade from Guest to save your MMR, cross-device friend list, and quick room invites.",
+    "guestBannerTitle": "Playing as Guest",
+    "guestBannerBody": "Play casually with zero signup. Upgrade anytime to unlock Ranked (Human-Only) and save your friends list.",
+    "userBannerTitle": "Account Connected",
+    "upgradeCta": "Upgrade Account",
+    "signOut": "Sign Out",
+    "searchPlaceholder": "Search friend username...",
+    "addFriend": "Add",
+    "pendingTitle": "Friend Requests",
+    "friendsTitle": "Friends List",
+    "inviteRoom": "Invite to Room",
+    "inviteCopied": "Room created & invite link copied!",
+    "emptyFriends": "No saved friends yet. Search by username or share a Party Room link below.",
+    "quickInviteTitle": "Instant Party Invite",
+    "quickInviteDesc": "Works right away even as a Guest: spin up a private room and share the link to WhatsApp or Discord.",
+    "createAndCopy": "Create Party & Copy Link",
+    "copyMyId": "Copy Player ID",
+    "accept": "Accept",
+    "decline": "Decline",
+    "remove": "Remove",
+    "notFound": "Username not found.",
+    "requestSent": "Friend request sent!"
+  },
+  "account": {
+    "modalTitle": "Upgrade ArenaVerse Account",
+    "modalSubtitle": "Keep your current nickname & avatar while unlocking Ranked MMR (100% Human-Only) and cross-device friends.",
+    "emailLabel": "Email",
+    "emailPlaceholder": "you@example.com",
+    "sendMagicLink": "Send Magic Link",
+    "magicLinkSent": "Sign-in link sent! Check your inbox or spam folder.",
+    "orDivider": "or",
+    "continueGoogle": "Continue with Google",
+    "preservesProfile": "Your current nickname and avatar will be carried over automatically.",
+    "notConfiguredTitle": "Local Mode / Supabase Not Configured",
+    "notConfiguredBody": "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in apps/web/.env.local following DEPLOY.md to enable Magic Link & Google sign-in.",
+    "close": "Close",
+    "signedInAs": "Signed in as {email}",
+    "errorGeneric": "Could not complete authentication. Please try again."
   },
   "browser": {
     "title": "Live Public Rooms",
@@ -80,6 +150,9 @@
     "copied": "Copied!",
     "private": "Private Party",
     "public": "Public",
+    "rankedBadge": "RANKED · HUMAN-ONLY",
+    "rankedNoBotsBanner": "Ranked mode active — 100% human players, no bots. MMR updates automatically when the match finishes.",
+    "mmrChanges": "MMR Changes",
     "leave": "Leave",
     "connecting": "Connecting to APAC room server...",
     "connectionLost": "Connection dropped. Attempting to reconnect...",
@@ -163,6 +236,6 @@
     "rateLimited": "Slow down! Wait a moment before sending again."
   },
   "footer": {
-    "note": "Modular multi-game platform — Cloudflare Workers + Durable Objects & Next.js."
+    "note": "Modular multi-game platform — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }
 }

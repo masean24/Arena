@@ -4,6 +4,9 @@ export interface Env {
   GUEST_JWT_SECRET: string;
   ALLOWED_ORIGINS: string;
   REGION: string;
+  SUPABASE_URL?: string;
+  SUPABASE_JWT_SECRET?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
 export interface VerifiedIdentity {

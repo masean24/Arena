@@ -24,6 +24,7 @@ export interface PublicRoomSummary {
   roomId: string;
   gameId: string;
   visibility: 'private' | 'public';
+  mode?: 'party' | 'public' | 'ranked';
   locale: 'id' | 'en';
   region: string;
   hostNickname: string;

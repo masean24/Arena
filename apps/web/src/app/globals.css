@@ -237,6 +237,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   font-size: 0.8rem;
   color: var(--av-text-muted);
   padding-top: 2px;
@@ -246,6 +248,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
 }
 
 .av-dot {
@@ -975,6 +978,175 @@
   text-align: center;
 }
 
+/* Milestone 6: Leaderboard, Friends, Account & Ranked UI */
+.av-account-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--av-radius-md);
+  background: #0e1422;
+  border: 1px solid var(--av-border);
+  margin-bottom: 16px;
+}
+
+.av-info-box {
+  padding: 14px 16px;
+  border-radius: var(--av-radius-md);
+  background: rgba(255, 159, 28, 0.1);
+  border: 1px solid rgba(255, 159, 28, 0.3);
+  color: #ffe2b3;
+  font-size: 0.88rem;
+}
+
+.av-info-box-emerald {
+  background: var(--av-emerald-soft);
+  border-color: rgba(16, 217, 160, 0.35);
+  color: #b7f7e4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.av-divider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--av-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.av-divider-row::before,
+.av-divider-row::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--av-border);
+}
+
+.av-lb-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: var(--av-radius-lg);
+  background: var(--av-surface);
+  border: 1px solid var(--av-border);
+  box-shadow: var(--av-shadow-card);
+}
+
+.av-lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 440px;
+}
+
+.av-lb-table th {
+  text-align: left;
+  padding: 12px 16px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--av-text-dim);
+  background: #0e1422;
+  border-bottom: 1px solid var(--av-border);
+}
+
+.av-lb-table td {
+  padding: 12px 16px;
+  font-size: 0.9rem;
+  border-bottom: 1px solid var(--av-border);
+}
+
+.av-lb-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.av-lb-table tbody tr[data-rank='1'] {
+  background: rgba(255, 159, 28, 0.08);
+}
+
+.av-rank-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.av-account-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px 22px;
+  border-radius: var(--av-radius-lg);
+  background: linear-gradient(145deg, #162034 0%, #101726 100%);
+  border: 1px solid var(--av-border);
+  box-shadow: var(--av-shadow-card);
+  margin-bottom: 18px;
+}
+
+.av-friends-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.av-surface-card {
+  padding: 20px;
+  border-radius: var(--av-radius-lg);
+  background: var(--av-surface);
+  border: 1px solid var(--av-border);
+  box-shadow: var(--av-shadow-card);
+}
+
+.av-friend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #0e1422;
+  border: 1px solid var(--av-border);
+}
+
+.av-ranked-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(255, 159, 28, 0.12);
+  border: 1px solid rgba(255, 159, 28, 0.34);
+  color: #ffe2b3;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.av-mmr-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #0e1422;
+  border: 1px solid var(--av-border);
+}
+
+@media (min-width: 1025px) {
+  .av-switcher-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding-bottom: 0;
+  }
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .av-game-grid {
@@ -1001,7 +1173,20 @@
   .av-nav-tabs {
     order: 3;
     width: 100%;
-    justify-content: center;
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .av-nav-tab {
+    padding: 7px 4px;
+    font-size: 0.74rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .av-friends-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .av-hero {
     padding: 18px 0 20px;

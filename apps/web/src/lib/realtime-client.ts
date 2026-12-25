@@ -7,10 +7,18 @@ export function getRealtimeHttpUrl(): string {
   return DEFAULT_REALTIME_URL;
 }
 
-export function getRealtimeWsUrl(code: string, token: string, reconnectToken?: string | null): string {
+export function getRealtimeWsUrl(
+  code: string,
+  token: string,
+  reconnectToken?: string | null,
+  profile?: { nickname?: string; avatarConfig?: string; locale?: string },
+): string {
   const base = getRealtimeHttpUrl().replace(/^http/, 'ws');
   const q = new URLSearchParams({ token });
   if (reconnectToken) q.set('reconnectToken', reconnectToken);
+  if (profile?.nickname) q.set('nickname', profile.nickname);
+  if (profile?.avatarConfig) q.set('avatarConfig', profile.avatarConfig);
+  if (profile?.locale) q.set('locale', profile.locale);
   return `${base}/ws/room/${code.toUpperCase()}?${q.toString()}`;
 }
 

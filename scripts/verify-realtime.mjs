@@ -1,11 +1,30 @@
 // End-to-end integration test against running local Cloudflare Worker (http://localhost:8787)
+import crypto from 'node:crypto';
+
 const BASE = process.env.REALTIME_URL || 'http://localhost:8787';
 const WS_BASE = BASE.replace(/^http/, 'ws');
+const TEST_SUPABASE_JWT_SECRET = process.env.TEST_SUPABASE_JWT_SECRET || '';
 
 function assert(cond, msg) {
   if (!cond) {
     throw new Error(`ASSERTION FAILED: ${msg}`);
   }
+}
+
+function toBase64Url(strOrBuf) {
+  return Buffer.from(strOrBuf)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function signSupabaseTestJwt(payload, secret) {
+  const headerB64 = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const bodyB64 = toBase64Url(JSON.stringify(payload));
+  const input = `${headerB64}.${bodyB64}`;
+  const sig = crypto.createHmac('sha256', secret).update(input).digest();
+  return `${input}.${toBase64Url(sig)}`;
 }
 
 async function postJson(path, body, token) {
@@ -20,9 +39,9 @@ async function postJson(path, body, token) {
   return { status: res.status, data };
 }
 
-function connectWs(code, token, reconnectToken) {
+function connectWs(code, token, reconnectToken, extraQuery = {}) {
   return new Promise((resolve, reject) => {
-    const q = new URLSearchParams({ token });
+    const q = new URLSearchParams({ token, ...extraQuery });
     if (reconnectToken) q.set('reconnectToken', reconnectToken);
     const ws = new WebSocket(`${WS_BASE}/ws/room/${code}?${q.toString()}`);
     const queue = [];
@@ -92,7 +111,6 @@ async function run() {
   assert(!welcomeB.isSpectator, 'Bob should join active seat');
   const bobReconnectToken = welcomeB.reconnectToken;
 
-  // Verify room appears in Public Room Browser
   const listRes = await fetch(`${BASE}/api/rooms`);
   const listData = await listRes.json();
   assert(listData.rooms.some((r) => r.code === code), 'Room missing from public room browser');
@@ -121,18 +139,17 @@ async function run() {
   await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'warmup-blitz');
   console.log('   OK: Game switch & capacity updated seamlessly without new code');
 
-  console.log('8) Adding Bot & starting match; verifying secret bonus isolation...');
+  console.log('8) Adding Bot & starting Reflex Blitz match; verifying secret bonus isolation...');
   wsA.send({ type: 'ADD_BOT', difficulty: 'medium' });
   const botState = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.players.some((p) => p.isBot));
   assert(botState.room.players.length === 3, 'Expected 2 humans + 1 bot');
 
   wsA.send({ type: 'START_MATCH' });
-  const viewA = await wsA.waitFor((m) => m.type === 'GAME_STATE');
-  const viewB = await wsB.waitFor((m) => m.type === 'GAME_STATE');
+  const viewA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'warmup-blitz');
+  const viewB = await wsB.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'warmup-blitz');
   assert(viewA.view.mySecretBonusColor && viewB.view.mySecretBonusColor, 'Missing player secret bonus color');
   assert(!JSON.stringify(viewB.view.players).includes('secretBonusColor'), 'LEAKED secretBonusColor in players array!');
 
-  // Charlie joins mid-match -> must be Spectator with null secret bonus!
   const wsC = await connectWs(code, gC.token);
   const welcomeC = await wsC.waitFor((m) => m.type === 'WELCOME');
   assert(welcomeC.isSpectator === true, 'Late joiner should spectate');
@@ -153,10 +170,128 @@ async function run() {
   assert(rewB.playerId === gB.playerId && !rewB.isSpectator, 'Bob should reclaim his active seat!');
   console.log('   OK: Stand-in Bot activated on drop, reconnect reclaimed Bob seat');
 
-  // Verify cleanup: close everyone cleanly
+  console.log('10) Switching to color-clash & verifying strict hidden-hand isolation...');
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'color-clash' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'color-clash');
+  wsA.send({ type: 'START_MATCH' });
+  const ccA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'color-clash');
+  const ccB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'color-clash');
+  const ccC = await wsC.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'color-clash');
+  assert(Array.isArray(ccA.view.myHand) && ccA.view.myHand.length === 7, 'Alice should have 7 cards');
+  assert(Array.isArray(ccB.view.myHand) && ccB.view.myHand.length === 7, 'Bob should have 7 cards');
+  assert(ccC.isSpectator === false && ccC.view.myHand.length === 7, 'Promoted Charlie should have 7 cards');
+  const ccAIds = ccA.view.myHand.map((c) => c.id);
+  const ccBJson = JSON.stringify(ccB.view);
+  assert(!ccAIds.some((id) => ccBJson.includes(id)), 'LEAKED Alice card IDs to Bob in color-clash!');
+
+  const gD = (await postJson('/api/auth/guest', { nickname: 'DinaSpec', locale: 'id' })).data;
+  const wsD = await connectWs(code, gD.token);
+  const welcomeD = await wsD.waitFor((m) => m.type === 'WELCOME');
+  assert(welcomeD.isSpectator === true && welcomeD.gameView.myHand.length === 0, 'Mid-match spectator must receive empty hand');
+  wsD.close(1000);
+  console.log('   OK: Color Clash hidden hands strictly isolated across players & spectators');
+
+  console.log('11) Switching to draw-guess & verifying strict hidden-word isolation...');
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'draw-guess' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'draw-guess');
+  wsA.send({ type: 'START_MATCH' });
+  const dgA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'draw-guess');
+  const dgB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'draw-guess');
+  const dgC = await wsC.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'draw-guess');
+  const drawerPid = dgA.view.drawerPlayerId;
+  for (const [pid, pkt] of [
+    [gA.playerId, dgA],
+    [gB.playerId, dgB],
+    [gC.playerId, dgC],
+  ]) {
+    if (pid === drawerPid) {
+      assert(pkt.view.wordChoices.length === 3 || Boolean(pkt.view.secretWord), 'Drawer missing wordChoices/secretWord');
+    } else {
+      assert(pkt.view.wordChoices.length === 0 && pkt.view.secretWord === null, `LEAKED secret word to non-drawer ${pid}!`);
+    }
+  }
+  console.log('   OK: Draw & Guess secret word strictly isolated (drawer =', drawerPid, ')');
+
+  console.log('12) Starting ludo-classic, mini-golf-3d & knockout-arena-3d live matches...');
+  for (const gid of ['ludo-classic', 'mini-golf-3d', 'knockout-arena-3d']) {
+    wsA.send({ type: 'SWITCH_GAME', gameId: gid });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === gid);
+    wsA.send({ type: 'START_MATCH' });
+    const gv = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === gid);
+    assert(gv.view && typeof gv.view === 'object', `Invalid view for ${gid}`);
+    console.log(`   OK: ${gid} live GAME_STATE received`);
+  }
+
   wsA.close(1000);
   wsB2.close(1000);
   wsC.close(1000);
+
+  console.log('13) Testing Ranked 100% Human-Only & Leaderboard endpoints...');
+  const guestRanked = await postJson('/api/matchmaking/ranked', { gameId: 'color-clash', locale: 'id' }, gA.token);
+  assert(guestRanked.status === 403 && guestRanked.data.error === 'ACCOUNT_REQUIRED', `Expected 403 ACCOUNT_REQUIRED, got ${JSON.stringify(guestRanked)}`);
+  console.log('   OK: Guest rejected from Ranked queue (403 ACCOUNT_REQUIRED)');
+
+  const lbRes = await fetch(`${BASE}/api/leaderboard?gameId=color-clash&seasonId=s1`);
+  const lbData = await lbRes.json();
+  assert(lbRes.status === 200 && Array.isArray(lbData.entries), `Unexpected leaderboard: ${JSON.stringify(lbData)}`);
+  console.log(`   OK: GET /api/leaderboard returned ${lbData.entries.length} entries (source=${lbData.source})`);
+
+  if (TEST_SUPABASE_JWT_SECRET) {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const u1Token = signSupabaseTestJwt(
+      { sub: '00000000-0000-4000-8000-000000000001', email: 'ranker1@example.com', user_metadata: { nickname: 'RankerOne', locale: 'id' }, exp },
+      TEST_SUPABASE_JWT_SECRET,
+    );
+    const u2Token = signSupabaseTestJwt(
+      { sub: '00000000-0000-4000-8000-000000000002', email: 'ranker2@example.com', user_metadata: { nickname: 'RankerTwo', locale: 'id' }, exp },
+      TEST_SUPABASE_JWT_SECRET,
+    );
+
+    const badGame = await postJson('/api/matchmaking/ranked', { gameId: 'draw-guess', locale: 'id' }, u1Token);
+    assert(badGame.status === 400 && badGame.data.error === 'GAME_NOT_RANKED', `Expected 400 GAME_NOT_RANKED, got ${JSON.stringify(badGame)}`);
+
+    const r1 = await postJson('/api/matchmaking/ranked', { gameId: 'color-clash', locale: 'id' }, u1Token);
+    assert(r1.status === 201 && r1.data.mode === 'ranked', `Bad ranked room create: ${JSON.stringify(r1)}`);
+    const rCode = r1.data.code;
+
+    const rWs1 = await connectWs(rCode, u1Token);
+    const rWelcome1 = await rWs1.waitFor((m) => m.type === 'WELCOME');
+    assert(rWelcome1.room.mode === 'ranked', 'Ranked room mode mismatch');
+
+    // Second verified user should match existing ranked room
+    const r2 = await postJson('/api/matchmaking/ranked', { gameId: 'color-clash', locale: 'id' }, u2Token);
+    assert(r2.data.code === rCode && r2.data.matchedExisting === true, `Expected second user to match ${rCode}, got ${JSON.stringify(r2)}`);
+
+    // Verify ADD_BOT rejected in Ranked mode
+    rWs1.send({ type: 'ADD_BOT', difficulty: 'hard' });
+    const botErr = await rWs1.waitFor((m) => m.type === 'ERROR' && m.code === 'RANKED_NO_BOTS');
+    assert(botErr.code === 'RANKED_NO_BOTS', 'ADD_BOT must fail in Ranked mode');
+
+    // Verify SWITCH_GAME to non-ranked game rejected
+    rWs1.send({ type: 'SWITCH_GAME', gameId: 'draw-guess' });
+    const switchErr = await rWs1.waitFor((m) => m.type === 'ERROR' && m.code === 'RANKED_GAME_NOT_ALLOWED');
+    assert(switchErr.code === 'RANKED_GAME_NOT_ALLOWED', 'Non-ranked game switch must fail in Ranked mode');
+
+    // Verify Guest cannot connect WS into Ranked room
+    let guestBlocked = false;
+    try {
+      const badWs = await connectWs(rCode, gA.token);
+      badWs.close(1000);
+    } catch {
+      guestBlocked = true;
+    }
+    assert(guestBlocked, 'Guest WebSocket must be blocked from joining a Ranked room');
+
+    // Ranked rooms must NOT appear in casual public room browser
+    const casualList = await (await fetch(`${BASE}/api/rooms`)).json();
+    assert(!casualList.rooms.some((r) => r.code === rCode), 'Ranked room leaked into casual browser!');
+
+    rWs1.close(1000);
+    console.log('   OK: Supabase JWT Ranked queue, matching, no-bot, non-ranked switch guard & guest WS block verified');
+  } else {
+    console.log('   SKIP: Set TEST_SUPABASE_JWT_SECRET to run full Supabase JWT Ranked WS checks');
+  }
+
   console.log('\nALL REALTIME INTEGRATION CHECKS PASSED!');
 }
 

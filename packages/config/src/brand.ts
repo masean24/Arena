@@ -36,7 +36,7 @@ export const BRAND: BrandConfig = {
   roomCodeLength: 6,
   featureFlags: {
     monetizationEnabled: false,
-    rankedEnabled: false,
+    rankedEnabled: true,
     voiceChatEnabled: true,
   },
   social: {

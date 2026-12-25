@@ -1,0 +1,11 @@
+# ArenaVerse Realtime Worker Local Secrets
+# Copy to apps/realtime/.dev.vars for local Wrangler testing (NEVER commit .dev.vars!).
+# In production, set these using: wrangler secret put <NAME>
+
+GUEST_JWT_SECRET=dev-local-arenaverse-secret-change-in-prod
+
+# Optional (Milestone 6): Enable Supabase JWT verification & server-side Ranked MMR persistence
+# Find SUPABASE_JWT_SECRET in Supabase Dashboard -> Project Settings -> API -> JWT Settings
+SUPABASE_URL=
+SUPABASE_JWT_SECRET=
+SUPABASE_SERVICE_ROLE_KEY=

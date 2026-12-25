@@ -34,6 +34,7 @@ import {
   Send,
   Square,
   Trash2,
+  Trophy,
   Volume2,
   Wifi,
 } from 'lucide-react';
@@ -90,10 +91,16 @@ export default function PartyRoomPage({
   const tRef = useRef(t);
   const showToastRef = useRef(showToast);
   const selfIdRef = useRef(selfId);
+  const nicknameRef = useRef(nickname);
+  const avatarRef = useRef(avatarSerialized);
+  const localeRef = useRef(locale);
   ensureTokenRef.current = ensureToken;
   tRef.current = t;
   showToastRef.current = showToast;
   selfIdRef.current = selfId;
+  nicknameRef.current = nickname;
+  avatarRef.current = avatarSerialized;
+  localeRef.current = locale;
 
   const sendWs = useCallback((msg: ClientMessage) => {
     const ws = wsRef.current;
@@ -130,7 +137,11 @@ export default function PartyRoomPage({
         const token = await ensureTokenRef.current();
         if (cancelled || intentionallyLeavingRef.current) return;
 
-        const wsUrl = getRealtimeWsUrl(code, token, reconnectTokenRef.current);
+        const wsUrl = getRealtimeWsUrl(code, token, reconnectTokenRef.current, {
+          nickname: nicknameRef.current,
+          avatarConfig: avatarRef.current,
+          locale: localeRef.current,
+        });
         const ws = new WebSocket(wsUrl);
         localWs = ws;
         wsRef.current = ws;
@@ -390,7 +401,17 @@ export default function PartyRoomPage({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            {room && (
+            {room && room.mode === 'ranked' && (
+              <span
+                id="room-ranked-badge"
+                className="av-mini-pill av-mini-pill-amber"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.76rem', padding: '5px 10px' }}
+              >
+                <Trophy size={13} />
+                {t('room.rankedBadge')}
+              </span>
+            )}
+            {room && room.mode !== 'ranked' && (
               <span className="av-mini-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.76rem', padding: '5px 10px' }}>
                 {room.visibility === 'public' ? <Globe size={13} /> : <Lock size={13} />}
                 {room.visibility === 'public' ? t('room.public') : t('room.private')}
@@ -435,26 +456,30 @@ export default function PartyRoomPage({
                 </div>
 
                 <div className="av-switcher-strip">
-                  {GAMES_CATALOG.map((g) => (
-                    <button
-                      key={g.id}
-                      id={`switcher-${g.id}`}
-                      type="button"
-                      className="av-switcher-item"
-                      data-active={room.gameId === g.id}
-                      disabled={!isHost}
-                      onClick={() => {
-                        sfx.click();
-                        sendWs({ type: 'SWITCH_GAME', gameId: g.id });
-                      }}
-                    >
-                      <img src={g.art} alt="" />
-                      <span>{g.title[locale]}</span>
-                      {g.status === 'playable' && (
-                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--av-emerald)' }} />
-                      )}
-                    </button>
-                  ))}
+                  {GAMES_CATALOG.map((g) => {
+                    const blockedByRanked = room.mode === 'ranked' && !g.rankedEnabled;
+                    return (
+                      <button
+                        key={g.id}
+                        id={`switcher-${g.id}`}
+                        type="button"
+                        className="av-switcher-item"
+                        data-active={room.gameId === g.id}
+                        disabled={!isHost || blockedByRanked}
+                        title={blockedByRanked ? t('ranked.noBotsNote') : undefined}
+                        onClick={() => {
+                          sfx.click();
+                          sendWs({ type: 'SWITCH_GAME', gameId: g.id });
+                        }}
+                      >
+                        <img src={g.art} alt="" />
+                        <span>{g.title[locale]}</span>
+                        {g.status === 'playable' && (
+                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--av-emerald)' }} />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -480,18 +505,57 @@ export default function PartyRoomPage({
                   )}
                 </>
               ) : gameView && gameView.phase === 'finished' ? (
-                <GameStageRenderer
-                  gameId={room.gameId}
-                  view={gameView}
-                  locale={locale}
-                  isSpectator={isSpectator}
-                  onAction={() => undefined}
-                  onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
-                  onExit={() => setGameView(null)}
-                  exitLabel={t('blitz.backRoom')}
-                />
+                <>
+                  <GameStageRenderer
+                    gameId={room.gameId}
+                    view={gameView}
+                    locale={locale}
+                    isSpectator={isSpectator}
+                    onAction={() => undefined}
+                    onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
+                    onExit={() => setGameView(null)}
+                    exitLabel={t('blitz.backRoom')}
+                  />
+                  {Array.isArray(room.lastOutcome?.matchSummary?.mmrChanges) && (
+                    <div className="av-mmr-strip">
+                      <strong style={{ fontSize: '0.82rem', color: 'var(--av-amber)', marginRight: 6 }}>
+                        {t('room.mmrChanges')}:
+                      </strong>
+                      {(
+                        room.lastOutcome!.matchSummary.mmrChanges as Array<{
+                          playerId: string;
+                          mmrDelta: number;
+                          mmrAfter: number;
+                        }>
+                      ).map((c) => {
+                        const p = room.players.find((pl) => pl.playerId === c.playerId);
+                        const sign = c.mmrDelta >= 0 ? '+' : '';
+                        return (
+                          <span
+                            key={c.playerId}
+                            className={
+                              c.mmrDelta >= 0
+                                ? 'av-mini-pill av-mini-pill-emerald tabular'
+                                : 'av-mini-pill av-mini-pill-coral tabular'
+                            }
+                          >
+                            {p?.nickname ?? c.playerId.slice(0, 6)}: {sign}
+                            {c.mmrDelta} MMR ({c.mmrAfter})
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               ) : (
                 <>
+                  {room.mode === 'ranked' && (
+                    <div className="av-ranked-banner">
+                      <Trophy size={16} color="#ff9f1c" />
+                      <span>{t('room.rankedNoBotsBanner')}</span>
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                     <div>
                       <h1 style={{ margin: '0 0 4px', fontFamily: 'var(--av-font-display)', fontSize: '1.6rem' }}>
@@ -628,44 +692,50 @@ export default function PartyRoomPage({
                   <div className="av-host-bar">
                     {isHost ? (
                       <>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <select
-                            id="room-bot-difficulty"
-                            className="av-select"
-                            style={{ width: 'auto', padding: '8px 12px', fontSize: '0.84rem' }}
-                            value={botDifficulty}
-                            onChange={(e) => setBotDifficulty(e.target.value as BotDifficulty)}
-                            aria-label="Bot difficulty"
-                          >
-                            <option value="easy">{t('blitz.easy')}</option>
-                            <option value="medium">{t('blitz.medium')}</option>
-                            <option value="hard">{t('blitz.hard')}</option>
-                          </select>
-                          <ArcadeButton
-                            id="room-add-bot-btn"
-                            variant="secondary"
-                            size="sm"
-                            disabled={room.players.length >= room.maxPlayers}
-                            onClick={() => sendWs({ type: 'ADD_BOT', difficulty: botDifficulty })}
-                          >
-                            <Bot size={15} />
-                            {t('room.addBot')}
-                          </ArcadeButton>
-                          <ArcadeButton
-                            id="room-toggle-vis-btn"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() =>
-                              sendWs({
-                                type: 'SET_VISIBILITY',
-                                visibility: room.visibility === 'public' ? 'private' : 'public',
-                              })
-                            }
-                          >
-                            {room.visibility === 'public' ? <Lock size={14} /> : <Globe size={14} />}
-                            {room.visibility === 'public' ? t('room.togglePrivate') : t('room.togglePublic')}
-                          </ArcadeButton>
-                        </div>
+                        {room.mode !== 'ranked' ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <select
+                              id="room-bot-difficulty"
+                              className="av-select"
+                              style={{ width: 'auto', padding: '8px 12px', fontSize: '0.84rem' }}
+                              value={botDifficulty}
+                              onChange={(e) => setBotDifficulty(e.target.value as BotDifficulty)}
+                              aria-label="Bot difficulty"
+                            >
+                              <option value="easy">{t('blitz.easy')}</option>
+                              <option value="medium">{t('blitz.medium')}</option>
+                              <option value="hard">{t('blitz.hard')}</option>
+                            </select>
+                            <ArcadeButton
+                              id="room-add-bot-btn"
+                              variant="secondary"
+                              size="sm"
+                              disabled={room.players.length >= room.maxPlayers}
+                              onClick={() => sendWs({ type: 'ADD_BOT', difficulty: botDifficulty })}
+                            >
+                              <Bot size={15} />
+                              {t('room.addBot')}
+                            </ArcadeButton>
+                            <ArcadeButton
+                              id="room-toggle-vis-btn"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                sendWs({
+                                  type: 'SET_VISIBILITY',
+                                  visibility: room.visibility === 'public' ? 'private' : 'public',
+                                })
+                              }
+                            >
+                              {room.visibility === 'public' ? <Lock size={14} /> : <Globe size={14} />}
+                              {room.visibility === 'public' ? t('room.togglePrivate') : t('room.togglePublic')}
+                            </ArcadeButton>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: '0.82rem', color: 'var(--av-text-muted)' }}>
+                            {t('ranked.noBotsNote')}
+                          </span>
+                        )}
 
                         <ArcadeButton
                           id="room-start-match-btn"

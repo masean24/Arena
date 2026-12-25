@@ -19,6 +19,12 @@ import {
   type RoomSpectator,
   type ServerMessage,
 } from '@arenaverse/game-sdk';
+import {
+  CURRENT_SEASON_ID,
+  DEFAULT_MMR,
+  computeMultiplayerMmrDeltas,
+  type MmrDeltaResult,
+} from '@arenaverse/db';
 import type { Env } from './env';
 import { getRegisteredGame } from './game-registry';
 
@@ -231,6 +237,7 @@ export class PartyRoomDO extends DurableObject<Env> {
       roomId: `room:${state.code}`,
       gameId: state.gameId,
       visibility: state.visibility,
+      mode: state.mode ?? (state.visibility === 'public' ? 'public' : 'party'),
       locale: state.locale,
       region: state.region,
       hostNickname: host?.nickname ?? 'Host',
@@ -399,6 +406,191 @@ export class PartyRoomDO extends DurableObject<Env> {
     }, intervalMs);
   }
 
+  private async persistRankedOutcome(
+    state: PersistedRoomState,
+    outcome: GameOutcome,
+  ): Promise<MmrDeltaResult[]> {
+    const seasonId = CURRENT_SEASON_ID;
+    const playerIds = outcome.rankings.map((r) => r.playerId);
+    const id = this.env.LOBBY_REGISTRY.idFromName(`lobby:${state.region}`);
+    const lobby = this.env.LOBBY_REGISTRY.get(id, { locationHint: 'apac' });
+
+    const ratingMap: Record<
+      string,
+      { mmr: number; gamesPlayed: number; wins: number; losses: number; peakMmr: number }
+    > = {};
+
+    const hasSupabase = Boolean(this.env.SUPABASE_URL && this.env.SUPABASE_SERVICE_ROLE_KEY);
+    if (hasSupabase) {
+      try {
+        const base = this.env.SUPABASE_URL!.replace(/\/$/, '');
+        const key = this.env.SUPABASE_SERVICE_ROLE_KEY!;
+        const inList = playerIds.map((pid) => `"${pid.replace(/"/g, '')}"`).join(',');
+        const res = await fetch(
+          `${base}/rest/v1/game_ratings?select=user_id,mmr,wins,losses,games_played,peak_mmr&game_id=eq.${encodeURIComponent(state.gameId)}&season_id=eq.${encodeURIComponent(seasonId)}&user_id=in.(${encodeURIComponent(inList)})`,
+          {
+            headers: { apikey: key, Authorization: `Bearer ${key}` },
+          },
+        );
+        if (res.ok) {
+          const rows = (await res.json()) as Array<{
+            user_id: string;
+            mmr: number;
+            wins: number;
+            losses: number;
+            games_played: number;
+            peak_mmr: number;
+          }>;
+          for (const row of rows) {
+            ratingMap[row.user_id] = {
+              mmr: Number(row.mmr),
+              gamesPlayed: Number(row.games_played),
+              wins: Number(row.wins),
+              losses: Number(row.losses),
+              peakMmr: Number(row.peak_mmr),
+            };
+          }
+        }
+      } catch {
+        // Fall back to edge SQLite lookup below
+      }
+    }
+
+    if (Object.keys(ratingMap).length < playerIds.length) {
+      try {
+        const lookupRes = await lobby.fetch(
+          `https://internal/ratings/lookup?gameId=${encodeURIComponent(state.gameId)}&seasonId=${encodeURIComponent(seasonId)}&userIds=${encodeURIComponent(playerIds.join(','))}`,
+        );
+        if (lookupRes.ok) {
+          const data = (await lookupRes.json()) as {
+            ratings: Record<
+              string,
+              { mmr: number; gamesPlayed: number; wins: number; losses: number; peakMmr: number }
+            >;
+          };
+          for (const pid of playerIds) {
+            if (!ratingMap[pid] && data.ratings[pid]) {
+              ratingMap[pid] = data.ratings[pid];
+            }
+          }
+        }
+      } catch {
+        // Use defaults
+      }
+    }
+
+    const deltas = computeMultiplayerMmrDeltas(
+      outcome.rankings.map((r) => ({
+        playerId: r.playerId,
+        rank: r.rank,
+        mmrBefore: ratingMap[r.playerId]?.mmr ?? DEFAULT_MMR,
+        gamesPlayed: ratingMap[r.playerId]?.gamesPlayed ?? 0,
+        isBot: r.isBot,
+      })),
+    );
+
+    const updates = deltas.map((d) => {
+      const player = state.players.find((p) => p.playerId === d.playerId);
+      const ranking = outcome.rankings.find((r) => r.playerId === d.playerId);
+      return {
+        userId: d.playerId,
+        nickname: player?.nickname ?? ranking?.nickname ?? 'Player',
+        avatarConfig: player?.avatarConfig ?? '{}',
+        mmrAfter: d.mmrAfter,
+        won: d.won,
+      };
+    });
+
+    await lobby.fetch('https://internal/ratings/record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gameId: state.gameId,
+        seasonId,
+        updates,
+      }),
+    });
+
+    if (hasSupabase) {
+      try {
+        const base = this.env.SUPABASE_URL!.replace(/\/$/, '');
+        const key = this.env.SUPABASE_SERVICE_ROLE_KEY!;
+        const headers = {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        };
+        const matchRes = await fetch(`${base}/rest/v1/matches`, {
+          method: 'POST',
+          headers: { ...headers, Prefer: 'return=representation' },
+          body: JSON.stringify({
+            room_code: state.code,
+            game_id: state.gameId,
+            mode: 'ranked',
+            season_id: seasonId,
+            ended_at: new Date().toISOString(),
+            summary: { ...outcome.matchSummary, ranked: true, mmrChanges: deltas },
+          }),
+        });
+        if (matchRes.ok) {
+          const inserted = (await matchRes.json()) as Array<{ id: number }>;
+          const matchId = inserted[0]?.id;
+          if (matchId) {
+            await fetch(`${base}/rest/v1/match_participants`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(
+                outcome.rankings.map((r) => {
+                  const delta = deltas.find((d) => d.playerId === r.playerId);
+                  return {
+                    match_id: matchId,
+                    user_id: r.playerId,
+                    nickname: r.nickname,
+                    is_bot: r.isBot,
+                    rank: r.rank,
+                    score: r.score,
+                    mmr_before: delta?.mmrBefore ?? DEFAULT_MMR,
+                    mmr_delta: delta?.mmrDelta ?? 0,
+                  };
+                }),
+              ),
+            });
+          }
+        }
+
+        const upsertRows = deltas.map((d) => {
+          const prev = ratingMap[d.playerId] ?? {
+            mmr: DEFAULT_MMR,
+            gamesPlayed: 0,
+            wins: 0,
+            losses: 0,
+            peakMmr: DEFAULT_MMR,
+          };
+          return {
+            user_id: d.playerId,
+            game_id: state.gameId,
+            season_id: seasonId,
+            mmr: d.mmrAfter,
+            wins: prev.wins + (d.won ? 1 : 0),
+            losses: prev.losses + (d.won ? 0 : 1),
+            games_played: prev.gamesPlayed + 1,
+            peak_mmr: Math.max(prev.peakMmr, d.mmrAfter),
+            updated_at: new Date().toISOString(),
+          };
+        });
+        await fetch(`${base}/rest/v1/game_ratings?on_conflict=user_id,game_id,season_id`, {
+          method: 'POST',
+          headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify(upsertRows),
+        });
+      } catch {
+        // Keep edge ratings update even if Supabase REST is temporarily unreachable
+      }
+    }
+
+    return deltas;
+  }
+
   private async finishMatchIfEnded(state: PersistedRoomState): Promise<boolean> {
     if (!state.gameState) return false;
     const def = getRegisteredGame(state.gameId);
@@ -407,8 +599,31 @@ export class PartyRoomDO extends DurableObject<Env> {
     if (!outcome) return false;
 
     this.stopTickLoop();
+    let finalOutcome: GameOutcome = outcome;
+
+    if (
+      state.mode === 'ranked' &&
+      outcome.rankings.length >= 2 &&
+      !outcome.rankings.some((r) => r.isBot)
+    ) {
+      try {
+        const mmrChanges = await this.persistRankedOutcome(state, outcome);
+        finalOutcome = {
+          ...outcome,
+          matchSummary: {
+            ...outcome.matchSummary,
+            ranked: true,
+            seasonId: CURRENT_SEASON_ID,
+            mmrChanges,
+          },
+        };
+      } catch {
+        // Do not block match completion if persistence fails
+      }
+    }
+
     state.status = 'waiting';
-    state.lastOutcome = outcome;
+    state.lastOutcome = finalOutcome;
     state.gameState = null;
     state.botNextActAt = {};
     this.rotateSpectatorsAfterMatch(state);
@@ -416,7 +631,7 @@ export class PartyRoomDO extends DurableObject<Env> {
     this.broadcast({
       type: 'MATCH_ENDED',
       gameId: state.gameId,
-      outcome,
+      outcome: finalOutcome,
       room: this.toSnapshot(state),
     });
     await this.syncLobbyRegistry();
@@ -516,6 +731,7 @@ export class PartyRoomDO extends DurableObject<Env> {
         code: string;
         gameId: string;
         visibility: 'private' | 'public';
+        mode?: 'party' | 'public' | 'ranked';
         locale: 'id' | 'en';
         region: string;
         hostPlayerId: string;
@@ -525,7 +741,7 @@ export class PartyRoomDO extends DurableObject<Env> {
         code: body.code.toUpperCase(),
         gameId: body.gameId,
         visibility: body.visibility,
-        mode: body.visibility === 'public' ? 'public' : 'party',
+        mode: body.mode ?? (body.visibility === 'public' ? 'public' : 'party'),
         locale: body.locale,
         region: body.region,
         status: 'waiting',
@@ -571,6 +787,13 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     if (!playerId) {
       return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+    }
+
+    if (state.mode === 'ranked' && tier !== 'user') {
+      return Response.json(
+        { error: 'ACCOUNT_REQUIRED', message: 'Ranked rooms require a signed-in account.' },
+        { status: 403 },
+      );
     }
 
     // Disconnect previous duplicate socket for same player if still attached
@@ -748,6 +971,14 @@ export class PartyRoomDO extends DurableObject<Env> {
         this.sendToSocket(ws, { type: 'ERROR', code: 'UNKNOWN_GAME', message: 'Game not found' });
         return;
       }
+      if (state.mode === 'ranked' && !catalogEntry.rankedEnabled) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_GAME_NOT_ALLOWED',
+          message: 'This game does not support Ranked mode.',
+        });
+        return;
+      }
       this.stopTickLoop();
       state.status = 'waiting';
       state.gameState = null;
@@ -780,7 +1011,7 @@ export class PartyRoomDO extends DurableObject<Env> {
     }
 
     if (msg.type === 'SET_VISIBILITY') {
-      if (!isHost) return;
+      if (!isHost || state.mode === 'ranked') return;
       state.visibility = msg.visibility;
       this.rebalanceOverflowToSpectators(state);
       this.saveState();
@@ -808,6 +1039,14 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'ADD_BOT') {
       if (!isHost || state.status === 'playing') return;
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_NO_BOTS',
+          message: 'Bots are disabled in Ranked mode (100% Human-Only).',
+        });
+        return;
+      }
       if (state.players.length >= this.getMaxPlayers(state)) {
         this.sendToSocket(ws, { type: 'ERROR', code: 'ROOM_FULL', message: 'Room is full' });
         return;
@@ -866,6 +1105,14 @@ export class PartyRoomDO extends DurableObject<Env> {
           type: 'ERROR',
           code: 'GAME_NOT_READY',
           message: 'This game is not yet available.',
+        });
+        return;
+      }
+      if (state.mode === 'ranked' && state.players.some((p) => p.isBot)) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_NO_BOTS',
+          message: 'Bots are disabled in Ranked mode (100% Human-Only).',
         });
         return;
       }
@@ -1075,8 +1322,15 @@ export class PartyRoomDO extends DurableObject<Env> {
         state.players[pIdx].connectionStatus = 'reconnecting';
         state.players[pIdx].inVoice = false;
         if (state.status === 'playing') {
-          state.players[pIdx].standInActive = true;
-          this.pushSystemChat(`${state.players[pIdx].nickname} lost connection — Stand-in Bot active`);
+          if (state.mode === 'ranked') {
+            state.players[pIdx].standInActive = false;
+            this.pushSystemChat(
+              `${state.players[pIdx].nickname} lost connection — 45s reconnect window (Ranked: no Stand-in Bot)`,
+            );
+          } else {
+            state.players[pIdx].standInActive = true;
+            this.pushSystemChat(`${state.players[pIdx].nickname} lost connection — Stand-in Bot active`);
+          }
         }
       }
       if (sIdx >= 0) {

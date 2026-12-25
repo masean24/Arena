@@ -190,6 +190,9 @@ importers:
       '@arenaverse/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@arenaverse/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
@@ -227,6 +230,9 @@ importers:
       '@arenaverse/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@arenaverse/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
@@ -293,6 +299,16 @@ importers:
         version: 5.9.3
 
   packages/config:
+    devDependencies:
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/db:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.121.0
+        version: 2.121.0
     devDependencies:
       typescript:
         specifier: ^5.8.3

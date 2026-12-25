@@ -18,11 +18,15 @@ import {
   Plus,
   RefreshCw,
   Shuffle,
+  Trophy,
   Users,
   Zap,
 } from 'lucide-react';
-import { TopNav } from '@/components/TopNav';
+import { TopNav, type NavTab } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
+import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
+import { LeaderboardPanel } from '@/components/LeaderboardPanel';
+import { FriendsPanel } from '@/components/FriendsPanel';
 import { useSession } from '@/lib/session';
 import { getRealtimeHttpUrl } from '@/lib/realtime-client';
 
@@ -30,14 +34,15 @@ const CATEGORY_OPTIONS: readonly ('all' | GameCategory)[] = ['all', 'card', 'boa
 
 export default function HomePage() {
   const router = useRouter();
-  const { nickname, locale, edge, ensureToken, t } = useSession();
+  const { nickname, locale, tier, edge, ensureToken, t } = useSession();
 
-  const [tab, setTab] = useState<'lobby' | 'public'>('lobby');
+  const [tab, setTab] = useState<NavTab>('lobby');
   const [category, setCategory] = useState<'all' | GameCategory>('all');
   const [codeInput, setCodeInput] = useState('');
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   // Public Room Browser state
   const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
@@ -78,8 +83,10 @@ export default function HomePage() {
     }
   }, [fetchPublicRooms, tab]);
 
-  const handleCreateRoom = async (gameId = 'warmup-blitz', visibility: 'private' | 'public' = 'private') => {
-    setCreating(true);
+  const createRoomCodeOnly = async (
+    gameId = 'warmup-blitz',
+    visibility: 'private' | 'public' = 'private',
+  ): Promise<string | null> => {
     try {
       const token = await ensureToken();
       const res = await fetch(`${getRealtimeHttpUrl()}/api/rooms`, {
@@ -92,11 +99,22 @@ export default function HomePage() {
       });
       if (!res.ok) throw new Error('CREATE_FAILED');
       const data = (await res.json()) as { code: string };
-      sfx.join();
-      router.push(`/room/${data.code}`);
+      return data.code;
     } catch {
       sfx.error();
       showToast(t('errors.roomCreateFailed'));
+      return null;
+    }
+  };
+
+  const handleCreateRoom = async (gameId = 'warmup-blitz', visibility: 'private' | 'public' = 'private') => {
+    setCreating(true);
+    try {
+      const code = await createRoomCodeOnly(gameId, visibility);
+      if (code) {
+        sfx.join();
+        router.push(`/room/${code}`);
+      }
     } finally {
       setCreating(false);
     }
@@ -115,6 +133,41 @@ export default function HomePage() {
         body: JSON.stringify({ gameId: 'warmup-blitz', locale }),
       });
       if (!res.ok) throw new Error('QUICK_FAILED');
+      const data = (await res.json()) as { code: string };
+      sfx.join();
+      router.push(`/room/${data.code}`);
+    } catch {
+      sfx.error();
+      showToast(t('errors.roomCreateFailed'));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleRankedQueue = async (gameId = 'color-clash') => {
+    if (tier !== 'user') {
+      sfx.click();
+      showToast(t('ranked.accountRequired'));
+      setAccountOpen(true);
+      return;
+    }
+    setCreating(true);
+    try {
+      const token = await ensureToken();
+      const res = await fetch(`${getRealtimeHttpUrl()}/api/matchmaking/ranked`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ gameId, locale }),
+      });
+      if (res.status === 403) {
+        showToast(t('ranked.accountRequired'));
+        setAccountOpen(true);
+        return;
+      }
+      if (!res.ok) throw new Error('RANKED_FAILED');
       const data = (await res.json()) as { code: string };
       sfx.join();
       router.push(`/room/${data.code}`);
@@ -154,7 +207,7 @@ export default function HomePage() {
       <TopNav activeTab={tab} onTabChange={setTab} onOpenProfile={() => setProfileOpen(true)} />
 
       <main className="av-container" style={{ flex: 1 }}>
-        {tab === 'lobby' ? (
+        {tab === 'lobby' && (
           <>
             <section className="av-hero">
               <motion.div
@@ -218,12 +271,24 @@ export default function HomePage() {
                         : t('hero.edgeOffline')}
                     </span>
                     <button
+                      id="hero-ranked-queue-btn"
                       type="button"
                       className="av-btn-ghost"
-                      style={{ padding: '3px 8px', fontSize: '0.78rem', cursor: 'pointer', borderRadius: 8 }}
-                      onClick={() => setTab('public')}
+                      style={{
+                        padding: '3px 8px',
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        borderRadius: 8,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        color: 'var(--av-amber)',
+                        fontWeight: 700,
+                      }}
+                      onClick={() => handleRankedQueue('color-clash')}
                     >
-                      {t('nav.publicRooms')} →
+                      <Trophy size={13} />
+                      {t('hero.rankedQueue')} →
                     </button>
                   </div>
                 </div>
@@ -296,6 +361,19 @@ export default function HomePage() {
                               <Zap size={15} />
                               {t('catalog.createRoom')}
                             </ArcadeButton>
+                            {game.rankedEnabled && (
+                              <ArcadeButton
+                                id={`card-ranked-${game.id}`}
+                                variant="ghost"
+                                size="sm"
+                                disabled={creating}
+                                onClick={() => handleRankedQueue(game.id)}
+                                title={t('ranked.noBotsNote')}
+                              >
+                                <Trophy size={14} />
+                                {t('ranked.playRanked')}
+                              </ArcadeButton>
+                            )}
                           </>
                         ) : (
                           <>
@@ -329,7 +407,9 @@ export default function HomePage() {
               </div>
             </section>
           </>
-        ) : (
+        )}
+
+        {tab === 'public' && (
           <section className="av-section" style={{ paddingTop: 28 }}>
             <div className="av-section-head">
               <div>
@@ -444,6 +524,18 @@ export default function HomePage() {
             )}
           </section>
         )}
+
+        {tab === 'leaderboard' && (
+          <LeaderboardPanel onQueueRanked={handleRankedQueue} busy={creating} />
+        )}
+
+        {tab === 'friends' && (
+          <FriendsPanel
+            onOpenAccountModal={() => setAccountOpen(true)}
+            onCreateInviteRoom={() => createRoomCodeOnly('warmup-blitz', 'private')}
+            onToast={showToast}
+          />
+        )}
       </main>
 
       <footer className="av-footer">
@@ -456,6 +548,7 @@ export default function HomePage() {
       </footer>
 
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <AccountUpgradeModal open={accountOpen} onClose={() => setAccountOpen(false)} />
       {toast && <div className="av-toast">{toast}</div>}
     </div>
   );
