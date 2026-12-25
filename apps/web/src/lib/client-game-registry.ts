@@ -3,6 +3,7 @@ import { colorClashGame } from '@arenaverse/game-color-clash';
 import { ludoClassicGame } from '@arenaverse/game-ludo-classic';
 import { drawGuessGame } from '@arenaverse/game-draw-guess';
 import { miniGolf3dGame } from '@arenaverse/game-mini-golf-3d';
+import { knockoutArena3dGame } from '@arenaverse/game-knockout-arena-3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyClientGameDef = GameDefinition<any, any, any>;
@@ -13,6 +14,7 @@ export const CLIENT_GAME_REGISTRY: Record<string, AnyClientGameDef> = {
   'ludo-classic': ludoClassicGame,
   'draw-guess': drawGuessGame,
   'mini-golf-3d': miniGolf3dGame,
+  'knockout-arena-3d': knockoutArena3dGame,
 };
 
 export function getClientGameDefinition(gameId: string): AnyClientGameDef | null {

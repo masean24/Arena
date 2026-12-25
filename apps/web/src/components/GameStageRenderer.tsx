@@ -7,6 +7,7 @@ import type { ColorClashPlayerView } from '@arenaverse/game-color-clash';
 import type { LudoPlayerView } from '@arenaverse/game-ludo-classic';
 import type { DrawGuessPlayerView } from '@arenaverse/game-draw-guess';
 import type { MiniGolfPlayerView } from '@arenaverse/game-mini-golf-3d';
+import type { KnockoutPlayerView } from '@arenaverse/game-knockout-arena-3d';
 import { ReflexBlitzBoard } from './ReflexBlitzBoard';
 
 const ColorClashStage = dynamic(
@@ -27,6 +28,11 @@ const DrawGuessStage = dynamic(
 const MiniGolf3DStage = dynamic(
   () => import('@arenaverse/game-mini-golf-3d/client').then((m) => m.MiniGolf3DStage),
   { ssr: false, loading: () => <div className="av-empty-box">Loading 3D Mini Golf...</div> },
+);
+
+const KnockoutArena3DStage = dynamic(
+  () => import('@arenaverse/game-knockout-arena-3d/client').then((m) => m.KnockoutArena3DStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading 3D Knockout Arena...</div> },
 );
 
 export interface GameStageRendererProps {
@@ -114,6 +120,20 @@ export function GameStageRenderer({
     return (
       <MiniGolf3DStage
         view={view as MiniGolfPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'knockout-arena-3d') {
+    return (
+      <KnockoutArena3DStage
+        view={view as KnockoutPlayerView}
         locale={locale}
         isSpectator={isSpectator}
         onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
