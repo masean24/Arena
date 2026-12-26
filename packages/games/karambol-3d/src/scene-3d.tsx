@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  DiegeticPlaque3D,
   SeatedAvatar3D,
   TabletopCanvas,
   TabletopSurface,
@@ -30,6 +31,7 @@ export interface AimPreview {
   angle: number;
   power: number;
   isDragging: boolean;
+  dragMode?: 'pending' | 'aim' | 'slide';
 }
 
 export interface KarambolScene3DProps {
@@ -37,6 +39,8 @@ export interface KarambolScene3DProps {
   aim: AimPreview | null;
   cameraRef: React.MutableRefObject<THREE.Camera | null>;
   isMyTurn: boolean;
+  recenterKey?: number;
+  onNudgeBaseline?: (delta: number) => void;
   onWebGLContextLost?: () => void;
   fallback: React.ReactNode;
 }
@@ -324,21 +328,20 @@ function createBirchBoardTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-function getCameraPosForSeat(side: BaselineSide): {
-  pos: [number, number, number];
-  target: [number, number, number];
-} {
-  const dist = 8.4;
-  const h = 9.4;
+/**
+ * Yaw rotation (radians around +Y) placing the viewer's baseline directly at South (+Z)
+ * facing toward the café board center and opponent seats.
+ */
+export function getBoardYawForSeat(side: BaselineSide): number {
   switch (side) {
     case 'north':
-      return { pos: [0, h, -dist], target: [0, 0, 0.3] };
+      return Math.PI;
     case 'west':
-      return { pos: [-dist, h, 0], target: [0.3, 0, 0] };
+      return Math.PI / 2;
     case 'east':
-      return { pos: [dist, h, 0], target: [-0.3, 0, 0] };
+      return -Math.PI / 2;
     default:
-      return { pos: [0, h, dist], target: [0, 0, -0.3] };
+      return 0;
   }
 }
 
@@ -359,30 +362,21 @@ function getAvatarTransformForSide(side: BaselineSide): {
   }
 }
 
-function CameraController({
-  viewerSide,
+function CameraRefBinder({
   cameraRef,
 }: {
-  viewerSide: BaselineSide;
   cameraRef: React.MutableRefObject<THREE.Camera | null>;
 }) {
   const { camera } = useThree();
-  const prevSideRef = useRef<BaselineSide | null>(null);
 
   useEffect(() => {
     cameraRef.current = camera;
-    if (prevSideRef.current !== viewerSide) {
-      const cfg = getCameraPosForSeat(viewerSide);
-      camera.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
-      camera.lookAt(cfg.target[0], cfg.target[1], cfg.target[2]);
-      prevSideRef.current = viewerSide;
-    }
     return () => {
       if (cameraRef.current === camera) {
         cameraRef.current = null;
       }
     };
-  }, [camera, cameraRef, viewerSide]);
+  }, [camera, cameraRef]);
 
   return null;
 }
@@ -661,9 +655,204 @@ export function computeAimPreviewHit(
 }
 
 function powerColor(power: number): string {
-  if (power < 0.45) return '#22d3ee';
+  if (power < 0.45) return '#f0cf79';
   if (power < 0.78) return '#fbbf24';
   return '#fb7185';
+}
+
+const nudgeTabTextureCache = new Map<string, THREE.CanvasTexture>();
+
+function createNudgeTabTexture(symbol: '<' | '>', active: boolean): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const key = `nudge-tab:${symbol}:${active ? 1 : 0}`;
+  const cached = nudgeTabTextureCache.get(key);
+  if (cached) return cached;
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+
+  const grad = ctx.createRadialGradient(size / 2, size * 0.38, 6, size / 2, size / 2, size / 2);
+  if (active) {
+    grad.addColorStop(0, '#3a2517');
+    grad.addColorStop(1, '#1a1009');
+  } else {
+    grad.addColorStop(0, '#2a2018');
+    grad.addColorStop(1, '#16100b');
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = active ? '#f0cf79' : 'rgba(201, 162, 75, 0.45)';
+  ctx.lineWidth = active ? 8 : 5;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 8, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp chevron arrow
+  ctx.strokeStyle = active ? '#fde68a' : 'rgba(232, 196, 104, 0.5)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (symbol === '<') {
+    ctx.moveTo(size * 0.58, size * 0.28);
+    ctx.lineTo(size * 0.36, size * 0.5);
+    ctx.lineTo(size * 0.58, size * 0.72);
+  } else {
+    ctx.moveTo(size * 0.42, size * 0.28);
+    ctx.lineTo(size * 0.64, size * 0.5);
+    ctx.lineTo(size * 0.42, size * 0.72);
+  }
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  nudgeTabTextureCache.set(key, tex);
+  return tex;
+}
+
+function BrassNudgeTab3D({
+  position,
+  symbol,
+  enabled,
+  onPress,
+}: {
+  position: [number, number, number];
+  symbol: '<' | '>';
+  enabled: boolean;
+  onPress: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const capRef = useRef<THREE.Group | null>(null);
+  const hoveredRef = useRef(false);
+  const pressedRef = useRef(false);
+
+  const tex = useMemo(() => createNudgeTabTexture(symbol, enabled), [symbol, enabled]);
+
+  useEffect(() => {
+    hoveredRef.current = hovered;
+    if (hovered && enabled && typeof document !== 'undefined') {
+      document.body.style.cursor = 'pointer';
+    }
+    return () => {
+      if (hovered && typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [hovered, enabled]);
+
+  useEffect(() => {
+    pressedRef.current = pressed;
+  }, [pressed]);
+
+  useEffect(() => {
+    if (!enabled) {
+      setHovered(false);
+      setPressed(false);
+      hoveredRef.current = false;
+      pressedRef.current = false;
+    }
+  }, [enabled]);
+
+  useFrame((_, delta) => {
+    if (!capRef.current) return;
+    const goalY = !enabled
+      ? -0.02
+      : pressedRef.current
+        ? -0.045
+        : hoveredRef.current
+          ? 0.022
+          : 0;
+    const alpha = 1 - Math.exp(-20 * Math.min(delta, 0.05));
+    capRef.current.position.y += (goalY - capRef.current.position.y) * alpha;
+  });
+
+  const handleOver = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (enabled) setHovered(true);
+  };
+  const handleOut = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    setHovered(false);
+    setPressed(false);
+  };
+  const handleDown = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (enabled) setPressed(true);
+  };
+  const handleUp = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    setPressed(false);
+  };
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (enabled) onPress();
+  };
+
+  return (
+    <group position={position}>
+      {/* Grounded walnut/brass collar reaching flush to the birch playfield */}
+      <mesh position={[0, -0.075, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.21, 0.24, 0.115, 24]} />
+        <meshStandardMaterial
+          color="#2a1910"
+          roughness={0.5}
+          metalness={0.22}
+        />
+      </mesh>
+      <mesh position={[0, -0.02, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.205, 0.02, 8, 28]} />
+        <meshStandardMaterial
+          color={enabled ? (hovered ? '#fde68a' : '#d4af37') : '#7b6232'}
+          metalness={0.85}
+          roughness={0.22}
+          emissive={enabled ? '#b48224' : '#000000'}
+          emissiveIntensity={enabled ? (hovered ? 0.85 : 0.42) : 0}
+        />
+      </mesh>
+
+      {/* Animated clickable top cap (mutated via capRef only) */}
+      <group
+        ref={capRef}
+        onPointerOver={handleOver}
+        onPointerOut={handleOut}
+        onPointerDown={handleDown}
+        onPointerUp={handleUp}
+        onClick={handleClick}
+      >
+        <mesh castShadow receiveShadow>
+          <cylinderGeometry args={[0.185, 0.195, 0.052, 24]} />
+          <meshStandardMaterial
+            color={enabled ? '#b88c34' : '#4f3f28'}
+            metalness={0.76}
+            roughness={0.28}
+          />
+        </mesh>
+        <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.175, 24]} />
+          <meshStandardMaterial
+            map={tex ?? undefined}
+            color={tex ? '#ffffff' : '#2a1910'}
+            roughness={0.35}
+            metalness={0.28}
+            emissive={enabled ? '#8f6218' : '#000000'}
+            emissiveIntensity={enabled ? (hovered ? 0.55 : 0.25) : 0}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
 }
 
 function AimGuide3D({
@@ -675,80 +864,200 @@ function AimGuide3D({
   coins: KarambolCoinView[];
   aim: AimPreview;
 }) {
+  const isSliding = aim.isDragging && aim.dragMode === 'slide';
+  const isCharging = aim.isDragging && aim.dragMode !== 'slide';
   const color = powerColor(aim.power);
+  const ringPulseRef = useRef<THREE.Mesh | null>(null);
+
   const hit = useMemo(
     () => computeAimPreviewHit(striker.x, striker.z, aim.angle, coins),
     [striker.x, striker.z, aim.angle, coins],
   );
 
-  const maxVisualLen = 1.6 + aim.power * 4.4;
-  const actualDist = Math.hypot(hit.endX - striker.x, hit.endZ - striker.z);
-  const showDist = Math.min(actualDist, maxVisualLen);
+  useFrame(({ clock }) => {
+    if (!ringPulseRef.current) return;
+    const pulse = 1 + (isCharging ? 0.045 : 0.025) * Math.sin(clock.getElapsedTime() * 6.0);
+    ringPulseRef.current.scale.set(pulse, pulse, 1);
+  });
 
   const dx = Math.cos(aim.angle);
   const dz = Math.sin(aim.angle);
-  const lineY = PLAYFIELD_Y + 0.055;
+  const lineY = PLAYFIELD_Y + 0.042;
+  const ringY = PLAYFIELD_Y + 0.022;
 
-  const dotCount = Math.max(3, Math.floor(showDist / 0.34));
+  const actualDist = Math.hypot(hit.endX - striker.x, hit.endZ - striker.z);
+  const startOffset = STRIKER_RADIUS + 0.1;
+  const desiredArrowLen = 1.4 + aim.power * 3.6;
+  const arrowTipDist = Math.max(startOffset + 0.45, Math.min(actualDist - 0.12, desiredArrowLen));
+  const shaftLen = Math.max(0.25, arrowTipDist - startOffset - 0.22);
+  const shaftMidDist = startOffset + shaftLen / 2;
+  const headDist = startOffset + shaftLen + 0.11;
+
+  // Remaining subtle sight dots when ray continues past arrow head to coin/wall
+  const remainStart = headDist + 0.28;
+  const remainDist = Math.max(0, Math.min(actualDist, 6.2) - remainStart);
+  const dotCount = remainDist > 0.3 ? Math.min(10, Math.floor(remainDist / 0.36)) : 0;
+
+  // Power ring geometry around striker
+  const powerRingInner = STRIKER_RADIUS + 0.08 + (isCharging ? aim.power * 0.08 : 0.02);
+  const powerRingOuter = powerRingInner + 0.055 + aim.power * 0.05;
+  const arcTheta = Math.max(0.35, aim.power * Math.PI * 2);
 
   return (
     <group>
-      {/* Dotted glowing aim trajectory */}
-      {Array.from({ length: dotCount }).map((_, idx) => {
-        const d = STRIKER_RADIUS + 0.14 + (idx / dotCount) * Math.max(0.2, showDist - STRIKER_RADIUS - 0.14);
-        const radius = idx === dotCount - 1 ? 0.068 : 0.044;
-        return (
-          <mesh
-            key={idx}
-            position={[striker.x + dx * d, lineY, striker.z + dz * d]}
-            rotation={[-Math.PI / 2, 0, 0]}
-          >
-            <circleGeometry args={[radius, 12]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={0.92 - (idx / (dotCount + 2)) * 0.45}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        );
-      })}
-
-      {/* Pull-back tension indicator behind striker */}
-      {aim.isDragging && (
+      {/* Glowing antique-brass power ring framing the striker */}
+      <mesh
+        position={[striker.x, ringY, striker.z]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <ringGeometry args={[STRIKER_RADIUS + 0.045, STRIKER_RADIUS + 0.082, 48]} />
+        <meshBasicMaterial
+          color="#a67c2e"
+          transparent
+          opacity={isSliding ? 0.52 : 0.4}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      {!isSliding && (
         <mesh
-          position={[
-            striker.x - dx * (STRIKER_RADIUS + aim.power * 0.65),
-            lineY,
-            striker.z - dz * (STRIKER_RADIUS + aim.power * 0.65),
-          ]}
-          rotation={[0, -aim.angle, 0]}
+          ref={ringPulseRef}
+          position={[striker.x, ringY + 0.006, striker.z]}
+          rotation={[-Math.PI / 2, 0, -aim.angle - arcTheta / 2]}
         >
-          <boxGeometry args={[aim.power * 1.15, 0.02, 0.055]} />
-          <meshBasicMaterial color={color} transparent opacity={0.78} />
+          <ringGeometry args={[powerRingInner, powerRingOuter, 48, 1, 0, arcTheta]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={isCharging ? 0.92 : 0.72}
+            side={THREE.DoubleSide}
+          />
         </mesh>
       )}
 
+      {/* Glowing antique-brass trajectory arrow shaft + soft halo */}
+      {!isSliding && (
+        <group>
+          <mesh
+            position={[
+              striker.x + dx * shaftMidDist,
+              lineY - 0.004,
+              striker.z + dz * shaftMidDist,
+            ]}
+            rotation={[0, -aim.angle, 0]}
+          >
+            <boxGeometry args={[shaftLen, 0.014, 0.13]} />
+            <meshBasicMaterial
+              color="#d4af37"
+              transparent
+              opacity={isCharging ? 0.34 : 0.22}
+            />
+          </mesh>
+          <mesh
+            position={[
+              striker.x + dx * shaftMidDist,
+              lineY,
+              striker.z + dz * shaftMidDist,
+            ]}
+            rotation={[0, -aim.angle, 0]}
+          >
+            <boxGeometry args={[shaftLen, 0.022, 0.056]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={isCharging ? 0.96 : 0.84}
+            />
+          </mesh>
+
+          {/* Crisp antique-brass arrowhead */}
+          <mesh
+            position={[
+              striker.x + dx * headDist,
+              lineY + 0.004,
+              striker.z + dz * headDist,
+            ]}
+            rotation={[0, -aim.angle, -Math.PI / 2]}
+            scale={[0.28, 1, 1]}
+          >
+            <coneGeometry args={[0.145, 0.3, 3]} />
+            <meshStandardMaterial
+              color="#fde68a"
+              emissive={color}
+              emissiveIntensity={isCharging ? 1.1 : 0.72}
+              metalness={0.8}
+              roughness={0.22}
+            />
+          </mesh>
+
+          {/* Subtle continuation sight beads up to the hit target */}
+          {Array.from({ length: dotCount }).map((_, idx) => {
+            const d = remainStart + (idx / Math.max(1, dotCount)) * remainDist;
+            return (
+              <mesh
+                key={idx}
+                position={[striker.x + dx * d, lineY, striker.z + dz * d]}
+                rotation={[-Math.PI / 2, 0, 0]}
+              >
+                <circleGeometry args={[0.036, 12]} />
+                <meshBasicMaterial
+                  color="#f0cf79"
+                  transparent
+                  opacity={0.7 - (idx / (dotCount + 2)) * 0.42}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            );
+          })}
+        </group>
+      )}
+
+      {/* Pull-back antique-brass tension tether behind striker */}
+      {isCharging && (
+        <group>
+          <mesh
+            position={[
+              striker.x - dx * (STRIKER_RADIUS + aim.power * 0.72),
+              lineY,
+              striker.z - dz * (STRIKER_RADIUS + aim.power * 0.72),
+            ]}
+            rotation={[0, -aim.angle, 0]}
+          >
+            <boxGeometry args={[aim.power * 1.25, 0.022, 0.06]} />
+            <meshBasicMaterial color={color} transparent opacity={0.85} />
+          </mesh>
+          <mesh
+            position={[
+              striker.x - dx * (STRIKER_RADIUS + aim.power * 1.34),
+              lineY + 0.008,
+              striker.z - dz * (STRIKER_RADIUS + aim.power * 1.34),
+            ]}
+            rotation={[-Math.PI / 2, 0, 0]}
+          >
+            <ringGeometry args={[0.06, 0.13, 20]} />
+            <meshBasicMaterial color={color} transparent opacity={0.92} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      )}
+
       {/* Ghost-ball target ring & deflection vector on hit coin */}
-      {hit.hitCoin && actualDist <= 6.2 && (
+      {!isSliding && hit.hitCoin && actualDist <= 6.2 && (
         <group>
           <mesh
             position={[hit.ghostX, PLAYFIELD_Y + 0.028, hit.ghostZ]}
             rotation={[-Math.PI / 2, 0, 0]}
           >
-            <ringGeometry args={[STRIKER_RADIUS - 0.035, STRIKER_RADIUS + 0.015, 28]} />
-            <meshBasicMaterial color={color} transparent opacity={0.72} side={THREE.DoubleSide} />
+            <ringGeometry args={[STRIKER_RADIUS - 0.035, STRIKER_RADIUS + 0.02, 32]} />
+            <meshBasicMaterial color={color} transparent opacity={0.8} side={THREE.DoubleSide} />
           </mesh>
           <mesh
             position={[
-              hit.hitCoin.x + hit.deflectX * 0.58,
+              hit.hitCoin.x + hit.deflectX * 0.56,
               lineY,
-              hit.hitCoin.z + hit.deflectZ * 0.58,
+              hit.hitCoin.z + hit.deflectZ * 0.56,
             ]}
             rotation={[0, -Math.atan2(hit.deflectZ, hit.deflectX), 0]}
           >
-            <boxGeometry args={[0.92, 0.018, 0.04]} />
-            <meshBasicMaterial color="#fde047" transparent opacity={0.85} />
+            <boxGeometry args={[0.92, 0.02, 0.044]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.88} />
           </mesh>
         </group>
       )}
@@ -756,14 +1065,32 @@ function AimGuide3D({
   );
 }
 
-function ActiveBaselineHighlight({ side, color }: { side: BaselineSide; color: string }) {
+function ActiveBaselineHighlight({
+  side,
+  color,
+  sliding = false,
+}: {
+  side: BaselineSide;
+  color: string;
+  sliding?: boolean;
+}) {
   const isHoriz = side === 'south' || side === 'north';
   const z = side === 'south' ? BASELINE_OFFSET : side === 'north' ? -BASELINE_OFFSET : 0;
   const x = side === 'east' ? BASELINE_OFFSET : side === 'west' ? -BASELINE_OFFSET : 0;
   return (
     <mesh position={[x, PLAYFIELD_Y + 0.008, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[isHoriz ? BASELINE_HALF_SPAN * 2 + 0.58 : 0.62, isHoriz ? 0.62 : BASELINE_HALF_SPAN * 2 + 0.58]} />
-      <meshBasicMaterial color={color} transparent opacity={0.22} side={THREE.DoubleSide} />
+      <planeGeometry
+        args={[
+          isHoriz ? BASELINE_HALF_SPAN * 2 + 0.58 : 0.62,
+          isHoriz ? 0.62 : BASELINE_HALF_SPAN * 2 + 0.58,
+        ]}
+      />
+      <meshBasicMaterial
+        color={sliding ? '#f0cf79' : color}
+        transparent
+        opacity={sliding ? 0.36 : 0.2}
+        side={THREE.DoubleSide}
+      />
     </mesh>
   );
 }
@@ -773,30 +1100,45 @@ export function KarambolScene3D({
   aim,
   cameraRef,
   isMyTurn,
+  recenterKey = 0,
+  onNudgeBaseline,
   onWebGLContextLost,
   fallback,
 }: KarambolScene3DProps) {
+  const isEn = view.locale === 'en';
   const boardTex = useMemo(() => createBirchBoardTexture(), []);
   const viewerPlayer =
     view.viewerSeat !== null
       ? view.players.find((p) => p.seatIndex === view.viewerSeat)
       : undefined;
   const viewerSide: BaselineSide = viewerPlayer?.baselineSide ?? 'south';
+  const boardYaw = getBoardYawForSeat(viewerSide);
   const activePlayer = view.players[view.currentSeat];
-  const initialCam = getCameraPosForSeat(viewerSide);
+  const isSlidingNow = Boolean(aim?.isDragging && aim?.dragMode === 'slide');
+
+  const plaqueTitle = viewerPlayer
+    ? viewerPlayer.nickname
+    : isEn
+      ? 'SPECTATOR'
+      : 'PENONTON';
+  const plaqueSubtitle = viewerPlayer
+    ? `${viewerPlayer.queenPocketed ? '♛ ' : ''}${viewerPlayer.score} ${isEn ? 'pts' : 'poin'} · ${view.remainingCoins}/19`
+    : `${view.remainingCoins}/19 ${isEn ? 'LEFT' : 'SISA'}`;
 
   return (
     <TabletopCanvas
-      cameraPosition={initialCam.pos}
-      cameraFov={42}
-      target={initialCam.target}
-      backgroundColor="#0c111e"
-      fogNear={16}
-      fogFar={40}
-      minPolarAngle={0.18}
-      maxPolarAngle={Math.PI * 0.44}
-      minDistance={6.2}
-      maxDistance={18.5}
+      showCafeRoom={true}
+      recenterKey={recenterKey}
+      cameraPosition={[0, 5.2, 6.2]}
+      cameraTarget={[0, 0.25, -0.35]}
+      fov={43}
+      backgroundColor="#120b08"
+      fogNear={15}
+      fogFar={36}
+      minPolarAngle={0.28}
+      maxPolarAngle={1.2}
+      minDistance={4.0}
+      maxDistance={15.5}
       enableRotate={!(aim?.isDragging)}
       enableZoom={!(aim?.isDragging)}
       height="100%"
@@ -804,7 +1146,7 @@ export function KarambolScene3D({
       fallback={fallback}
       onWebGLContextLost={onWebGLContextLost}
     >
-      <CameraController viewerSide={viewerSide} cameraRef={cameraRef} />
+      <CameraRefBinder cameraRef={cameraRef} />
 
       <TabletopSurface
         width={BOARD_SIZE}
@@ -819,96 +1161,141 @@ export function KarambolScene3D({
         y={0}
         showPedestal
       >
-        {/* Golden birchwood procedural playfield artwork */}
-        <mesh position={[0, PLAYFIELD_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[BOARD_SIZE, BOARD_SIZE]} />
-          <meshStandardMaterial
-            map={boardTex ?? undefined}
-            color={boardTex ? '#ffffff' : '#e5c185'}
-            roughness={0.48}
-            metalness={0.04}
-          />
-        </mesh>
-
-        {/* Active player's baseline highlight */}
-        {activePlayer && view.phase === 'aiming' && (
-          <ActiveBaselineHighlight
-            side={activePlayer.baselineSide}
-            color={activePlayer.color}
-          />
-        )}
-
-        {/* 4 dark recessed corner pockets with brass rings */}
-        {POCKETS.map((p, idx) => (
-          <group key={idx} position={[p.x, 0, p.z]}>
-            <mesh position={[0, PLAYFIELD_Y + 0.005, 0]}>
-              <cylinderGeometry args={[POCKET_RADIUS, POCKET_RADIUS * 0.96, 0.018, 28]} />
-              <meshStandardMaterial color="#090708" roughness={0.95} metalness={0.05} />
-            </mesh>
-            <mesh position={[0, PLAYFIELD_Y + 0.018, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <torusGeometry args={[POCKET_RADIUS + 0.02, 0.028, 10, 32]} />
-              <meshStandardMaterial color="#d4af37" roughness={0.25} metalness={0.82} />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Small decorative brass corner studs along outer frame */}
-        {[
-          [-POCKET_OFFSET, -BOARD_HALF - 0.29],
-          [POCKET_OFFSET, -BOARD_HALF - 0.29],
-          [-POCKET_OFFSET, BOARD_HALF + 0.29],
-          [POCKET_OFFSET, BOARD_HALF + 0.29],
-        ].map(([sx, sz], idx) => (
-          <mesh key={idx} position={[sx, 0.34, sz]}>
-            <sphereGeometry args={[0.045, 10, 10]} />
-            <meshStandardMaterial color="#eab308" metalness={0.85} roughness={0.2} />
-          </mesh>
-        ))}
-
-        {/* 19 Carrom coins */}
-        {view.coins.map((coin) => (
-          <InterpolatedCoin3D key={coin.id} coin={coin} />
-        ))}
-
-        {/* Glossy Cyan Striker */}
-        <InterpolatedStriker3D
-          striker={view.striker}
-          highlight={view.phase === 'aiming' && isMyTurn}
+        {/* Physical diegetic walnut-and-brass player plaque on the front-left wooden rim */}
+        <DiegeticPlaque3D
+          position={[-4.25, 0.32, 1.15]}
+          rotation={[0, 0.65, 0]}
+          width={1.38}
+          height={0.44}
+          tiltX={-0.55}
+          title={plaqueTitle}
+          subtitle={plaqueSubtitle}
+          statusPill={
+            isMyTurn && view.phase === 'aiming'
+              ? isEn
+                ? 'TURN'
+                : 'GILIRAN'
+              : undefined
+          }
+          accentColor={viewerPlayer?.color ?? '#e2b85b'}
+          active={isMyTurn && view.phase === 'aiming'}
         />
 
-        {/* Visual Aiming Laser & Ghost Ball */}
-        {view.phase === 'aiming' && isMyTurn && aim && !view.striker.pocketed && (
-          <AimGuide3D striker={view.striker} coins={view.coins} aim={aim} />
+        {/* Subtle clickable 3D brass nudge tabs at the two ends of your baseline */}
+        {viewerPlayer && view.phase !== 'finished' && onNudgeBaseline && (
+          <>
+            <BrassNudgeTab3D
+              position={[-2.5, 0.14, 2.75]}
+              symbol="<"
+              enabled={isMyTurn && !view.striker.pocketed}
+              onPress={() => onNudgeBaseline(-0.22)}
+            />
+            <BrassNudgeTab3D
+              position={[2.5, 0.14, 2.75]}
+              symbol=">"
+              enabled={isMyTurn && !view.striker.pocketed}
+              onPress={() => onNudgeBaseline(0.22)}
+            />
+          </>
         )}
+
+        {/* Board contents rotated so the local viewer always sits South (+Z) */}
+        <group rotation={[0, boardYaw, 0]}>
+          {/* Golden birchwood procedural playfield artwork */}
+          <mesh position={[0, PLAYFIELD_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <planeGeometry args={[BOARD_SIZE, BOARD_SIZE]} />
+            <meshStandardMaterial
+              map={boardTex ?? undefined}
+              color={boardTex ? '#ffffff' : '#e5c185'}
+              roughness={0.48}
+              metalness={0.04}
+            />
+          </mesh>
+
+          {/* Active player's baseline highlight */}
+          {activePlayer && view.phase === 'aiming' && (
+            <ActiveBaselineHighlight
+              side={activePlayer.baselineSide}
+              color={activePlayer.color}
+              sliding={isMyTurn && isSlidingNow}
+            />
+          )}
+
+          {/* 4 dark recessed corner pockets with brass rings */}
+          {POCKETS.map((p, idx) => (
+            <group key={idx} position={[p.x, 0, p.z]}>
+              <mesh position={[0, PLAYFIELD_Y + 0.005, 0]}>
+                <cylinderGeometry args={[POCKET_RADIUS, POCKET_RADIUS * 0.96, 0.018, 28]} />
+                <meshStandardMaterial color="#090708" roughness={0.95} metalness={0.05} />
+              </mesh>
+              <mesh position={[0, PLAYFIELD_Y + 0.018, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[POCKET_RADIUS + 0.02, 0.028, 10, 32]} />
+                <meshStandardMaterial color="#d4af37" roughness={0.25} metalness={0.82} />
+              </mesh>
+            </group>
+          ))}
+
+          {/* Small decorative brass corner studs along outer frame */}
+          {[
+            [-POCKET_OFFSET, -BOARD_HALF - 0.29],
+            [POCKET_OFFSET, -BOARD_HALF - 0.29],
+            [-POCKET_OFFSET, BOARD_HALF + 0.29],
+            [POCKET_OFFSET, BOARD_HALF + 0.29],
+          ].map(([sx, sz], idx) => (
+            <mesh key={idx} position={[sx, 0.34, sz]}>
+              <sphereGeometry args={[0.045, 10, 10]} />
+              <meshStandardMaterial color="#eab308" metalness={0.85} roughness={0.2} />
+            </mesh>
+          ))}
+
+          {/* 19 Carrom coins */}
+          {view.coins.map((coin) => (
+            <InterpolatedCoin3D key={coin.id} coin={coin} />
+          ))}
+
+          {/* Glossy Cyan Striker */}
+          <InterpolatedStriker3D
+            striker={view.striker}
+            highlight={view.phase === 'aiming' && isMyTurn}
+          />
+
+          {/* Visual Aiming Arrow, Power Ring & Ghost Ball */}
+          {view.phase === 'aiming' && isMyTurn && aim && !view.striker.pocketed && (
+            <AimGuide3D striker={view.striker} coins={view.coins} aim={aim} />
+          )}
+        </group>
       </TabletopSurface>
 
-      {/* Seated 3D players around board edges */}
-      {view.players.map((p) => {
-        if (p.seatIndex === view.viewerSeat) return null;
-        const t = getAvatarTransformForSide(p.baselineSide);
-        return (
-          <SeatedAvatar3D
-            key={p.playerId}
-            position={t.pos}
-            rotationY={t.rotationY}
-            nickname={p.nickname}
-            avatarConfig={p.avatarConfig}
-            isActiveTurn={view.phase === 'aiming' && view.currentSeat === p.seatIndex}
-            isBot={p.isBot}
-            accentColor={p.color}
-            badge={p.queenPocketed ? `👑 ${p.score}` : `${p.score}`}
-            statusPill={
-              view.phase === 'aiming' && view.currentSeat === p.seatIndex
-                ? view.locale === 'en'
-                  ? 'AIMING'
-                  : 'MEMBIDIK'
-                : undefined
-            }
-            scale={0.86}
-            nameplateY={1.9}
-          />
-        );
-      })}
+      {/* Seated 3D opponent busts around board edges (diegetic plaques, zero HTML bubbles) */}
+      <group rotation={[0, boardYaw, 0]}>
+        {view.players.map((p) => {
+          if (p.seatIndex === view.viewerSeat) return null;
+          const t = getAvatarTransformForSide(p.baselineSide);
+          const isTurn = view.phase === 'aiming' && view.currentSeat === p.seatIndex;
+          return (
+            <SeatedAvatar3D
+              key={p.playerId}
+              position={t.pos}
+              rotationY={t.rotationY}
+              nickname={p.nickname}
+              avatarConfig={p.avatarConfig}
+              isActiveTurn={isTurn}
+              isBot={p.isBot}
+              accentColor={p.color}
+              diegetic={true}
+              badge={
+                p.queenPocketed
+                  ? `♛ ${p.score} · ●${p.coinsPocketed}`
+                  : `${p.score} · ●${p.coinsPocketed}`
+              }
+              statusPill={
+                isTurn ? (isEn ? 'AIMING' : 'BIDIK') : p.isBot ? 'BOT' : undefined
+              }
+              scale={0.86}
+            />
+          );
+        })}
+      </group>
     </TabletopCanvas>
   );
 }

@@ -16,7 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { supportsWebGL, ViewModeToggle3D } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, supportsWebGL, ViewModeToggle3D } from '@arenaverse/tabletop-3d';
 import {
   canBeatCombo,
   classifyCombo,
@@ -210,45 +210,46 @@ const CB_STYLES = `
 .cb-3d-frame {
   border-radius: 21px;
   overflow: hidden;
-  border: 1px solid rgba(255, 232, 175, 0.16);
-  background: #071310;
+  border: 1px solid rgba(226, 180, 90, 0.28);
+  background: #120b08;
   display: flex;
   flex-direction: column;
   min-width: 0;
   position: relative;
-}
-.cb-3d-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 9px 12px;
-  background: linear-gradient(180deg, rgba(10, 38, 26, 0.96) 0%, rgba(7, 24, 17, 0.92) 100%);
-  border-bottom: 1px solid rgba(212, 175, 55, 0.2);
-  min-width: 0;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 224, 163, 0.14);
 }
 .cb-3d-viewport {
   width: 100%;
-  height: clamp(295px, 44vh, 430px);
-  min-height: 270px;
+  height: clamp(460px, calc(100dvh - 120px), 780px);
+  min-height: 360px;
   position: relative;
   overflow: hidden;
 }
-.cb-3d-footer {
-  padding: 6px 12px;
-  background: rgba(6, 20, 15, 0.94);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 0.74rem;
-  color: rgba(209, 250, 229, 0.88);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-height: 28px;
+.cb-3d-podium-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
+  background: rgba(10, 8, 6, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow-y: auto;
+}
+.cb-3d-podium-card {
+  width: 100%;
+  max-width: 520px;
+  border-radius: 22px;
+  padding: 20px 16px;
+  background: linear-gradient(160deg, rgba(16, 56, 39, 0.92) 0%, rgba(16, 18, 15, 0.94) 100%);
+  border: 1px solid rgba(226, 180, 90, 0.42);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 175, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
 }
 @media (max-width: 520px) {
   .cb-felt { padding: 11px 8px 13px; gap: 10px; }
@@ -258,8 +259,7 @@ const CB_STYLES = `
   .cb-card-table { width: 48px; height: 72px; padding: 3px 4px; }
   .cb-hand-dock { padding: 10px 8px; }
   .cb-hand-scroll { padding: 18px 4px 6px; }
-  .cb-3d-topbar { padding: 7px 8px; gap: 6px; }
-  .cb-3d-viewport { height: 280px; min-height: 250px; }
+  .cb-3d-viewport { height: clamp(380px, 72dvh, 560px); min-height: 320px; }
 }
 `;
 
@@ -554,6 +554,7 @@ export function CapsaBantingStage({
   const [hintNotice, setHintNotice] = useState<string | null>(null);
   const [webglSupported, setWebglSupported] = useState(true);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [recenterKey, setRecenterKey] = useState(0);
   const victoryPlayedRef = useRef(false);
 
   useEffect(() => {
@@ -567,6 +568,15 @@ export function CapsaBantingStage({
   const isMyTurn = !isSpectator && view.phase === 'playing' && view.myPlayerId === view.currentTurnPlayerId;
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
   const isEn = locale === 'en';
+  const use3D = viewMode === '3d' && webglSupported;
+
+  // Order seats so opponents sit up top while current player still appears in the roster badge (2D mode)
+  const seatPlayers = useMemo(() => {
+    if (!view.myPlayerId) return view.players;
+    const others = view.players.filter((p) => p.playerId !== view.myPlayerId);
+    const self = view.players.find((p) => p.playerId === view.myPlayerId);
+    return self ? [...others, self] : view.players;
+  }, [view.players, view.myPlayerId]);
 
   // Prune selected cards that have left the player's hand
   useEffect(() => {
@@ -673,130 +683,222 @@ export function CapsaBantingStage({
   // Responsive card overlap so 13-17 cards fit neatly and stay tactile
   const handOverlap = sortedHand.length >= 15 ? 24 : sortedHand.length >= 12 ? 20 : sortedHand.length >= 9 ? 14 : 6;
 
+  const activePlayer = view.players.find((p) => p.playerId === view.currentTurnPlayerId);
+  const currentTrick = view.currentTrick;
+
+  const turnLabel = isSpectator
+    ? `${activePlayer?.nickname ?? ''}...`
+    : isMyTurn
+      ? isEn
+        ? 'Your Turn!'
+        : 'Giliranmu!'
+      : isEn
+        ? `${activePlayer?.nickname ?? ''}'s turn`
+        : `Giliran ${activePlayer?.nickname ?? ''}`;
+
+  const statusText =
+    view.lastEvent || (isEn ? 'Capsa Banting • Big Two' : 'Capsa Banting • Big Two');
+
+  const diegeticValidationTone: 'neutral' | 'valid' | 'warn' | 'error' = hintNotice
+    ? 'error'
+    : evalResult.tone;
+
+  const diegeticValidationMessage = hintNotice
+    ? isEn
+      ? 'No Beat — Pass!'
+      : 'Pass Saja!'
+    : selectedCards.length === 0
+      ? view.mustPlayThreeDiamond && isMyTurn
+        ? isEn
+          ? '3♦ Required'
+          : 'Wajib 3♦'
+        : isMyTurn
+          ? isEn
+            ? 'Select Cards'
+            : 'Pilih Kartu'
+          : isEn
+            ? 'Waiting Turn'
+            : 'Menunggu Giliran'
+      : evalResult.message;
+
+  const diegeticValidationSubtext = hintNotice
+    ? isEn
+      ? 'Tap PASS to skip'
+      : 'Tekan PASS'
+    : evalResult.tone === 'valid'
+      ? isEn
+        ? 'Tap PLAY to submit'
+        : 'Tekan MAIN untuk keluar'
+      : isEn
+        ? `${sortedHand.length} cards in hand`
+        : `${sortedHand.length} kartu di tangan`;
+
+  const renderPodiumInner = () => {
+    if (!view.outcome) return null;
+    const remainingMap = (view.outcome.matchSummary?.remainingCards ?? {}) as Record<string, number>;
+    return (
+      <>
+        <div style={{ textAlign: 'center' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '4px 12px',
+              borderRadius: 999,
+              background: 'rgba(251, 191, 36, 0.2)',
+              border: '1px solid rgba(251, 191, 36, 0.45)',
+              color: '#fde68a',
+              fontWeight: 800,
+              fontSize: '0.78rem',
+              marginBottom: 8,
+            }}
+          >
+            <Trophy size={16} />
+            <span>{isEn ? 'Match Finished!' : 'Pertandingan Selesai!'}</span>
+          </div>
+          <h2
+            style={{
+              margin: 0,
+              fontFamily: 'var(--av-font-display)',
+              fontSize: '1.55rem',
+              color: '#ffffff',
+              textShadow: '0 2px 10px rgba(0,0,0,0.45)',
+            }}
+          >
+            {view.outcome.rankings[0]?.nickname}{' '}
+            <span style={{ color: '#fbbf24' }}>{isEn ? 'Wins!' : 'Menang!'}</span>
+          </h2>
+        </div>
+
+        <div className="av-podium-list" style={{ width: '100%', maxWidth: 520 }}>
+          {view.outcome.rankings.map((r) => {
+            const pRec = view.players.find((p) => p.playerId === r.playerId);
+            const leftCount = remainingMap[r.playerId] ?? pRec?.handCount ?? 0;
+            const penaltyBadge = leftCount >= 13 ? '3×' : leftCount >= 10 ? '2×' : null;
+            return (
+              <div
+                key={r.playerId}
+                className="av-podium-row"
+                data-rank={r.rank}
+                style={{
+                  background: r.rank === 1 ? 'rgba(251, 191, 36, 0.16)' : 'rgba(8, 22, 17, 0.72)',
+                  border: r.rank === 1 ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid rgba(255,255,255,0.1)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span
+                    className="tabular"
+                    style={{
+                      fontWeight: 900,
+                      width: 28,
+                      color: r.rank === 1 ? '#fbbf24' : '#e2e8f0',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 2,
+                    }}
+                  >
+                    {r.rank === 1 ? <Crown size={16} /> : `#${r.rank}`}
+                  </span>
+                  {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {r.nickname}
+                    </div>
+                    <div className="tabular" style={{ fontSize: '0.72rem', color: leftCount === 0 ? '#6ee7b7' : '#cbd5e1' }}>
+                      {leftCount === 0
+                        ? isEn
+                          ? 'Empty hand (Winner)'
+                          : 'Kartu habis (Juara)'
+                        : isEn
+                          ? `${leftCount} card${leftCount > 1 ? 's' : ''} left`
+                          : `Sisa ${leftCount} kartu`}
+                      {penaltyBadge && (
+                        <span
+                          style={{
+                            marginLeft: 6,
+                            padding: '0px 5px',
+                            borderRadius: 999,
+                            background: 'rgba(255, 77, 109, 0.28)',
+                            color: '#fecdd3',
+                            fontWeight: 800,
+                            fontSize: '0.64rem',
+                          }}
+                        >
+                          {penaltyBadge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className="tabular"
+                  style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)', color: r.rank === 1 ? '#fde68a' : '#f3f6fc' }}
+                >
+                  {r.score} pts
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {onReplay && (
+            <ArcadeButton variant="primary" onClick={onReplay}>
+              {isEn ? 'Play Again' : 'Main Lagi'}
+            </ArcadeButton>
+          )}
+          {onExit && (
+            <ArcadeButton variant="secondary" onClick={onExit}>
+              {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
+            </ArcadeButton>
+          )}
+        </div>
+      </>
+    );
+  };
+
   // Podium view when match finishes
   if (view.phase === 'finished' && view.outcome) {
-    const remainingMap = (view.outcome.matchSummary?.remainingCards ?? {}) as Record<string, number>;
+    if (use3D) {
+      return (
+        <div className="cb-shell">
+          <style>{CB_STYLES}</style>
+          <div className="cb-3d-frame">
+            <div className="cb-3d-viewport">
+              <CapsaBantingScene3D
+                view={view}
+                locale={locale}
+                isSpectator={isSpectator}
+                recenterKey={recenterKey}
+                onWebGLContextLost={() => {
+                  setWebglSupported(false);
+                  setViewMode('2d');
+                }}
+              />
+              <FirstPersonHud
+                turnLabel={isEn ? 'Match Finished' : 'Pertandingan Selesai'}
+                statusText={view.outcome.rankings[0]?.nickname ? `${view.outcome.rankings[0].nickname} ${isEn ? 'Wins!' : 'Menang!'}` : undefined}
+                isSpectator={isSpectator}
+                locale={locale}
+                onRecenter={() => setRecenterKey((k) => k + 1)}
+                onSwitch2D={() => setViewMode('2d')}
+              />
+              <div className="cb-3d-podium-overlay">
+                <div className="cb-3d-podium-card">{renderPodiumInner()}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="cb-shell">
         <style>{CB_STYLES}</style>
         <div className="cb-table-rim">
           <div className="cb-felt" style={{ alignItems: 'center', gap: 16, padding: '20px 14px' }}>
-            <div style={{ textAlign: 'center' }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 12px',
-                  borderRadius: 999,
-                  background: 'rgba(251, 191, 36, 0.2)',
-                  border: '1px solid rgba(251, 191, 36, 0.45)',
-                  color: '#fde68a',
-                  fontWeight: 800,
-                  fontSize: '0.78rem',
-                  marginBottom: 8,
-                }}
-              >
-                <Trophy size={16} />
-                <span>{isEn ? 'Match Finished!' : 'Pertandingan Selesai!'}</span>
-              </div>
-              <h2
-                style={{
-                  margin: 0,
-                  fontFamily: 'var(--av-font-display)',
-                  fontSize: '1.55rem',
-                  color: '#ffffff',
-                  textShadow: '0 2px 10px rgba(0,0,0,0.45)',
-                }}
-              >
-                {view.outcome.rankings[0]?.nickname}{' '}
-                <span style={{ color: '#fbbf24' }}>{isEn ? 'Wins!' : 'Menang!'}</span>
-              </h2>
-            </div>
-
-            <div className="av-podium-list" style={{ width: '100%', maxWidth: 520 }}>
-              {view.outcome.rankings.map((r) => {
-                const pRec = view.players.find((p) => p.playerId === r.playerId);
-                const leftCount = remainingMap[r.playerId] ?? pRec?.handCount ?? 0;
-                const penaltyBadge = leftCount >= 13 ? '3×' : leftCount >= 10 ? '2×' : null;
-                return (
-                  <div
-                    key={r.playerId}
-                    className="av-podium-row"
-                    data-rank={r.rank}
-                    style={{
-                      background: r.rank === 1 ? 'rgba(251, 191, 36, 0.16)' : 'rgba(8, 22, 17, 0.72)',
-                      border: r.rank === 1 ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid rgba(255,255,255,0.1)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                      <span
-                        className="tabular"
-                        style={{
-                          fontWeight: 900,
-                          width: 28,
-                          color: r.rank === 1 ? '#fbbf24' : '#e2e8f0',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2,
-                        }}
-                      >
-                        {r.rank === 1 ? <Crown size={16} /> : `#${r.rank}`}
-                      </span>
-                      {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {r.nickname}
-                        </div>
-                        <div className="tabular" style={{ fontSize: '0.72rem', color: leftCount === 0 ? '#6ee7b7' : '#cbd5e1' }}>
-                          {leftCount === 0
-                            ? isEn
-                              ? 'Empty hand (Winner)'
-                              : 'Kartu habis (Juara)'
-                            : isEn
-                              ? `${leftCount} card${leftCount > 1 ? 's' : ''} left`
-                              : `Sisa ${leftCount} kartu`}
-                          {penaltyBadge && (
-                            <span
-                              style={{
-                                marginLeft: 6,
-                                padding: '0px 5px',
-                                borderRadius: 999,
-                                background: 'rgba(255, 77, 109, 0.28)',
-                                color: '#fecdd3',
-                                fontWeight: 800,
-                                fontSize: '0.64rem',
-                              }}
-                            >
-                              {penaltyBadge}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className="tabular"
-                      style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)', color: r.rank === 1 ? '#fde68a' : '#f3f6fc' }}
-                    >
-                      {r.score} pts
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-              {onReplay && (
-                <ArcadeButton variant="primary" onClick={onReplay}>
-                  {isEn ? 'Play Again' : 'Main Lagi'}
-                </ArcadeButton>
-              )}
-              {onExit && (
-                <ArcadeButton variant="secondary" onClick={onExit}>
-                  {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
-                </ArcadeButton>
-              )}
-            </div>
+            {renderPodiumInner()}
           </div>
         </div>
       </div>
@@ -863,16 +965,60 @@ export function CapsaBantingStage({
     setSortMode((prev) => (prev === 'rank' ? 'suit' : 'rank'));
   };
 
-  const activePlayer = view.players.find((p) => p.playerId === view.currentTurnPlayerId);
-  const currentTrick = view.currentTrick;
+  const handleClear = () => {
+    sfx.click();
+    setSelectedIds([]);
+    setHintNotice(null);
+  };
 
-  // Order seats so opponents sit up top while current player still appears in the roster badge
-  const seatPlayers = useMemo(() => {
-    if (!view.myPlayerId) return view.players;
-    const others = view.players.filter((p) => p.playerId !== view.myPlayerId);
-    const self = view.players.find((p) => p.playerId === view.myPlayerId);
-    return self ? [...others, self] : view.players;
-  }, [view.players, view.myPlayerId]);
+  // Default 100% Pure First-Person 3D Café Tabletop viewport (NO 2D card docks, bars, or footers!)
+  if (use3D) {
+    return (
+      <div className="cb-shell">
+        <style>{CB_STYLES}</style>
+        <div className="cb-3d-frame">
+          <div className="cb-3d-viewport">
+            <CapsaBantingScene3D
+              view={view}
+              locale={locale}
+              isSpectator={isSpectator}
+              recenterKey={recenterKey}
+              sortedHand={sortedHand}
+              selectedIds={selectedIds}
+              sortMode={sortMode}
+              canPlay={canPlay}
+              canPass={canPass}
+              isMyTurn={isMyTurn}
+              validationMessage={diegeticValidationMessage}
+              validationSubtext={diegeticValidationSubtext}
+              validationTone={diegeticValidationTone}
+              onToggleCard={toggleCard}
+              onPlay={handlePlay}
+              onPass={handlePass}
+              onHint={handleHint}
+              onSortToggle={handleSortToggle}
+              onClear={handleClear}
+              onWebGLContextLost={() => {
+                setWebglSupported(false);
+                setViewMode('2d');
+              }}
+            />
+
+            <FirstPersonHud
+              turnLabel={turnLabel}
+              timerText={`${turnSec}s`}
+              timerUrgent={turnSec <= 6}
+              statusText={statusText}
+              isSpectator={isSpectator}
+              locale={locale}
+              onRecenter={() => setRecenterKey((k) => k + 1)}
+              onSwitch2D={() => setViewMode('2d')}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const tableOverlap = currentTrick && currentTrick.combo.cards.length >= 5 ? 16 : 6;
 
@@ -901,78 +1047,8 @@ export function CapsaBantingStage({
         </div>
       )}
 
-      {/* Main Emerald Felt Table (3D default with 2D fallback) */}
+      {/* 2D Fallback Emerald Felt Table */}
       <div className="cb-table-rim">
-        {viewMode === '3d' && webglSupported ? (
-          <div className="cb-3d-frame">
-            <div className="cb-3d-topbar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
-                <span
-                  style={{
-                    padding: '4px 12px',
-                    borderRadius: 999,
-                    fontSize: '0.75rem',
-                    fontWeight: 800,
-                    letterSpacing: '0.02em',
-                    background: isMyTurn ? '#fbbf24' : 'rgba(8, 22, 17, 0.8)',
-                    color: isMyTurn ? '#111827' : '#e2e8f0',
-                    border: isMyTurn ? '1px solid #fde68a' : '1px solid rgba(255,255,255,0.16)',
-                  }}
-                >
-                  {isSpectator
-                    ? `${activePlayer?.nickname ?? ''}...`
-                    : isMyTurn
-                      ? isEn
-                        ? 'Your Turn!'
-                        : 'Giliranmu!'
-                      : isEn
-                        ? `${activePlayer?.nickname ?? ''}'s turn`
-                        : `Giliran ${activePlayer?.nickname ?? ''}`}
-                </span>
-
-                <span
-                  className="tabular"
-                  style={{
-                    padding: '4px 9px',
-                    borderRadius: 999,
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    background: turnSec <= 6 ? 'rgba(255, 77, 109, 0.3)' : 'rgba(8, 22, 17, 0.7)',
-                    color: turnSec <= 6 ? '#fecdd3' : '#d1fae5',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <Clock size={11} />
-                  {turnSec}s
-                </span>
-              </div>
-
-              <ViewModeToggle3D
-                mode={viewMode}
-                onChange={setViewMode}
-                locale={locale}
-                disabled3d={!webglSupported}
-              />
-            </div>
-
-            <div className="cb-3d-viewport">
-              <CapsaBantingScene3D
-                view={view}
-                locale={locale}
-                isSpectator={isSpectator}
-                onWebGLContextLost={() => {
-                  setWebglSupported(false);
-                  setViewMode('2d');
-                }}
-              />
-            </div>
-
-            <div className="cb-3d-footer">{view.lastEvent || (isEn ? 'Capsa Banting • Big Two' : 'Capsa Banting • Big Two')}</div>
-          </div>
-        ) : (
         <div className="cb-felt">
           {/* 2D Header with View Mode Toggle */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -1132,7 +1208,6 @@ export function CapsaBantingStage({
             </div>
           </div>
         </div>
-        )}
       </div>
 
       {/* Player Hand Dock */}

@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
-import { Clock, Crosshair, Crown, Eye, Flame, Trophy } from 'lucide-react';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { Clock, Crosshair, Crown, Eye, Flame, SlidersHorizontal, Trophy, X } from 'lucide-react';
 import {
   BASELINE_HALF_SPAN,
+  BASELINE_OFFSET,
   BOARD_HALF,
   BOARD_SIZE,
   COIN_RADIUS,
@@ -50,7 +51,7 @@ function getSvgRotationDeg(side: BaselineSide): number {
 }
 
 function powerColor(power: number): string {
-  if (power < 0.45) return '#22d3ee';
+  if (power < 0.45) return '#f0cf79';
   if (power < 0.78) return '#fbbf24';
   return '#fb7185';
 }
@@ -342,6 +343,8 @@ export function Karambol3DStage({
   const isEn = locale === 'en';
   const [webglSupported, setWebglSupported] = useState(true);
   const [renderMode, setRenderMode] = useState<'3d' | '2d'>('3d');
+  const [recenterKey, setRecenterKey] = useState(0);
+  const [sliderDrawerOpen, setSliderDrawerOpen] = useState(false);
   const effectiveMode = webglSupported ? renderMode : '2d';
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -368,13 +371,26 @@ export function Karambol3DStage({
     viewerSeat !== null &&
     view.currentSeat === viewerSeat;
 
-  // Local aiming state synced to controls & drag-back gestures
+  // Local aiming state synced to controls, baseline nudge tabs & drag gestures
   const [offsetDraft, setOffsetDraft] = useState(view.striker.offset);
   const [aimRelDeg, setAimRelDeg] = useState(0);
   const [powerDraft, setPowerDraft] = useState(0.68);
   const [isDragging, setIsDragging] = useState(false);
+  const [dragMode, setDragMode] = useState<'pending' | 'aim' | 'slide'>('pending');
 
-  const dragOriginRef = useRef<{ x: number; z: number } | null>(null);
+  const offsetDraftRef = useRef(view.striker.offset);
+  offsetDraftRef.current = offsetDraft;
+
+  const dragStartRef = useRef<{
+    startX: number;
+    startZ: number;
+    startOffset: number;
+    strikerX: number;
+    strikerZ: number;
+    startDist: number;
+    tapJump: boolean;
+  } | null>(null);
+  const dragModeRef = useRef<'pending' | 'aim' | 'slide'>('pending');
   const dragAngleRef = useRef<number>(forwardAngle);
   const dragPowerRef = useRef<number>(0.68);
   const lastOffsetSentAtRef = useRef<number>(0);
@@ -391,6 +407,7 @@ export function Karambol3DStage({
   useEffect(() => {
     if (view.phase === 'aiming' && isMyTurn) {
       setOffsetDraft(view.striker.offset);
+      offsetDraftRef.current = view.striker.offset;
       setAimRelDeg(0);
       setPowerDraft(0.68);
     }
@@ -464,12 +481,14 @@ export function Karambol3DStage({
         angle: aimWorldAngle,
         power: powerDraft,
         isDragging,
+        dragMode: isDragging ? dragMode : undefined,
       }
     : null;
 
   const sendOffset = useCallback(
     (nextOffset: number, force = false) => {
       const clamped = clampBaselineOffset(nextOffset);
+      offsetDraftRef.current = clamped;
       setOffsetDraft(clamped);
       if (!isMyTurn) return;
       const now = performance.now();
@@ -479,6 +498,15 @@ export function Karambol3DStage({
       }
     },
     [isMyTurn],
+  );
+
+  const handleNudgeBaseline = useCallback(
+    (delta: number) => {
+      if (!isMyTurn) return;
+      sfx.click();
+      sendOffset(offsetDraftRef.current + delta, true);
+    },
+    [isMyTurn, sendOffset],
   );
 
   const fireStrike = useCallback(
@@ -494,7 +522,11 @@ export function Karambol3DStage({
     [aimWorldAngle, isMyTurn, powerDraft],
   );
 
-  const projectPointerToWorld = useCallback(
+  /**
+   * Projects pointer into viewer-local board XZ where the viewer's baseline is
+   * always horizontal along z = +BASELINE_OFFSET and forward is -Z.
+   */
+  const projectPointerToViewerLocal = useCallback(
     (clientX: number, clientY: number): { x: number; z: number } | null => {
       if (effectiveMode === '3d' && cameraRef.current && containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
@@ -518,77 +550,149 @@ export function Karambol3DStage({
           pt.x = clientX;
           pt.y = clientY;
           const local = pt.matrixTransform(ctm.inverse());
-          const rad = (-getSvgRotationDeg(viewerSide) * Math.PI) / 180;
-          const cos = Math.cos(rad);
-          const sin = Math.sin(rad);
-          return {
-            x: local.x * cos - local.y * sin,
-            z: local.x * sin + local.y * cos,
-          };
+          return { x: local.x, z: local.y };
         }
       }
 
       return null;
     },
-    [effectiveMode, viewerSide],
+    [effectiveMode],
   );
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isMyTurn || e.button !== 0) return;
-      const world = projectPointerToWorld(e.clientX, e.clientY);
-      if (!world) return;
-      const distFromStriker = Math.hypot(world.x - view.striker.x, world.z - view.striker.z);
-      // Allow easy drag-back anywhere within 2.4 units of the striker (great on mobile!)
-      if (distFromStriker > 2.4) return;
-      dragOriginRef.current = { x: view.striker.x, z: view.striker.z };
+      if (!isMyTurn || e.button !== 0 || view.striker.pocketed) return;
+      if (e.target instanceof Element && e.target.closest('button, input, label')) return;
+      const local = projectPointerToViewerLocal(e.clientX, e.clientY);
+      if (!local) return;
+
+      // Ignore clicks landing on the 3D brass < / > baseline nudge tabs
+      if (
+        effectiveMode === '3d' &&
+        Math.abs(local.z - BASELINE_OFFSET) < 0.42 &&
+        Math.abs(Math.abs(local.x) - 2.5) < 0.34
+      ) {
+        return;
+      }
+
+      const strikerX = offsetDraftRef.current;
+      const strikerZ = BASELINE_OFFSET;
+      const distFromStriker = Math.hypot(local.x - strikerX, local.z - strikerZ);
+      const onBaselineStrip =
+        Math.abs(local.z - BASELINE_OFFSET) < 0.46 &&
+        Math.abs(local.x) <= BASELINE_HALF_SPAN + 0.14;
+
+      if (distFromStriker > 2.4 && !onBaselineStrip) return;
+
+      const tapJump = distFromStriker > 0.95 && onBaselineStrip;
+      const initialMode: 'pending' | 'aim' | 'slide' = tapJump ? 'slide' : 'pending';
+      const initialStrikerX = tapJump ? clampBaselineOffset(local.x) : strikerX;
+
+      if (tapJump) {
+        sendOffset(initialStrikerX, true);
+      }
+
+      dragStartRef.current = {
+        startX: local.x,
+        startZ: local.z,
+        startOffset: initialStrikerX,
+        strikerX: initialStrikerX,
+        strikerZ,
+        startDist: distFromStriker,
+        tapJump,
+      };
+      dragModeRef.current = initialMode;
       dragAngleRef.current = aimWorldAngle;
       dragPowerRef.current = powerDraft;
+      setDragMode(initialMode);
       setIsDragging(true);
       e.currentTarget.setPointerCapture?.(e.pointerId);
     },
-    [aimWorldAngle, isMyTurn, powerDraft, projectPointerToWorld, view.striker.x, view.striker.z],
+    [
+      aimWorldAngle,
+      effectiveMode,
+      isMyTurn,
+      powerDraft,
+      projectPointerToViewerLocal,
+      sendOffset,
+      view.striker.pocketed,
+    ],
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!isDragging || !dragOriginRef.current) return;
-      const world = projectPointerToWorld(e.clientX, e.clientY);
-      if (!world) return;
-      const pullX = dragOriginRef.current.x - world.x;
-      const pullZ = dragOriginRef.current.z - world.z;
-      const pullLen = Math.hypot(pullX, pullZ);
-      if (pullLen < 0.12) return;
+      if (!isDragging || !dragStartRef.current) return;
+      const local = projectPointerToViewerLocal(e.clientX, e.clientY);
+      if (!local) return;
 
-      const worldAngle = Math.atan2(pullZ, pullX);
-      const rel = clamp(radToDeg(normalizeAngle(worldAngle - forwardAngle)), -82, 82);
-      const clampedPower = clampShotPower(pullLen / 2.2);
+      const start = dragStartRef.current;
+      const dx = local.x - start.startX;
+      const dz = local.z - start.startZ;
+      const moved = Math.hypot(dx, dz);
 
-      dragAngleRef.current = normalizeAngle(forwardAngle + degToRad(rel));
-      dragPowerRef.current = clampedPower;
-      setAimRelDeg(Math.round(rel));
-      setPowerDraft(Number(clampedPower.toFixed(2)));
+      let mode = dragModeRef.current;
+      if (mode === 'pending' && moved >= 0.14) {
+        const pullSideways =
+          start.startDist <= 1.0 && Math.abs(dx) > Math.abs(dz) * 1.35 && dz < 0.48;
+        mode = pullSideways ? 'slide' : 'aim';
+        dragModeRef.current = mode;
+        setDragMode(mode);
+      }
+
+      if (mode === 'slide') {
+        const nextOffset = start.tapJump ? local.x : start.startOffset + dx;
+        const clamped = clampBaselineOffset(nextOffset);
+        start.strikerX = clamped;
+        sendOffset(clamped, false);
+        return;
+      }
+
+      if (mode === 'aim') {
+        const pullX = start.strikerX - local.x;
+        const pullZ = start.strikerZ - local.z;
+        const pullLen = Math.hypot(pullX, pullZ);
+        if (pullLen < 0.12) return;
+
+        // Forward in viewer-local XZ is -Z (angle = -Math.PI / 2)
+        const localAngle = Math.atan2(pullZ, pullX);
+        const rel = clamp(radToDeg(normalizeAngle(localAngle + Math.PI / 2)), -82, 82);
+        const clampedPower = clampShotPower(pullLen / 2.2);
+
+        dragAngleRef.current = normalizeAngle(forwardAngle + degToRad(rel));
+        dragPowerRef.current = clampedPower;
+        setAimRelDeg(Math.round(rel));
+        setPowerDraft(Number(clampedPower.toFixed(2)));
+      }
     },
-    [forwardAngle, isDragging, projectPointerToWorld],
+    [forwardAngle, isDragging, projectPointerToViewerLocal, sendOffset],
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (!isDragging) return;
       e.currentTarget.releasePointerCapture?.(e.pointerId);
-      const origin = dragOriginRef.current;
-      dragOriginRef.current = null;
+      const start = dragStartRef.current;
+      const mode = dragModeRef.current;
+      dragStartRef.current = null;
+      dragModeRef.current = 'pending';
+      setDragMode('pending');
       setIsDragging(false);
 
-      if (!origin || !isMyTurn) return;
-      const world = projectPointerToWorld(e.clientX, e.clientY);
-      if (!world) return;
-      const pullLen = Math.hypot(origin.x - world.x, origin.z - world.z);
-      if (pullLen >= 0.32) {
-        fireStrike(dragAngleRef.current, dragPowerRef.current);
+      if (!start || !isMyTurn) return;
+      if (mode === 'slide') {
+        sendOffset(offsetDraftRef.current, true);
+        return;
+      }
+      if (mode === 'aim') {
+        const local = projectPointerToViewerLocal(e.clientX, e.clientY);
+        if (!local) return;
+        const pullLen = Math.hypot(start.strikerX - local.x, start.strikerZ - local.z);
+        if (pullLen >= 0.32) {
+          fireStrike(dragAngleRef.current, dragPowerRef.current);
+        }
       }
     },
-    [fireStrike, isDragging, isMyTurn, projectPointerToWorld],
+    [fireStrike, isDragging, isMyTurn, projectPointerToViewerLocal, sendOffset],
   );
 
   // Keyboard shortcuts for crisp desktop play
@@ -604,14 +708,14 @@ export function Karambol3DStage({
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
         e.preventDefault();
         if (e.shiftKey) {
-          sendOffset(offsetDraft - 0.18, true);
+          sendOffset(offsetDraftRef.current - 0.18, true);
         } else {
           setAimRelDeg((prev) => clamp(prev - 3, -82, 82));
         }
       } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
         e.preventDefault();
         if (e.shiftKey) {
-          sendOffset(offsetDraft + 0.18, true);
+          sendOffset(offsetDraftRef.current + 0.18, true);
         } else {
           setAimRelDeg((prev) => clamp(prev + 3, -82, 82));
         }
@@ -628,7 +732,7 @@ export function Karambol3DStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fireStrike, isMyTurn, offsetDraft, sendOffset]);
+  }, [fireStrike, isMyTurn, sendOffset]);
 
   const rankedPlayers = useMemo(() => {
     return [...view.players].sort((a, b) => {
@@ -655,6 +759,411 @@ export function Karambol3DStage({
     />
   );
 
+  const hudTurnLabel =
+    view.phase === 'finished'
+      ? isEn
+        ? 'Match Complete'
+        : 'Selesai'
+      : view.phase === 'simulating'
+        ? isEn
+          ? 'Rolling…'
+          : 'Meluncur…'
+        : isMyTurn
+          ? isEn
+            ? 'Your Turn'
+            : 'Giliranmu'
+          : `${activePlayer?.nickname ?? ''}`;
+
+  const hudStatusText =
+    showBanner && view.lastEvent
+      ? `${view.lastEvent.text} · ${view.remainingCoins}/19`
+      : `${view.remainingCoins}/19 ${isEn ? 'coins' : 'koin'}${view.queenRemaining ? ' · ♛' : ''}`;
+
+  const podiumOverlay = view.phase === 'finished' && (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 30,
+        background: 'rgba(14, 9, 6, 0.78)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 12,
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 8,
+          fontSize: 'clamp(22px, 4vw, 30px)',
+          fontWeight: 900,
+          color: '#f0cf79',
+          textShadow: '0 0 20px rgba(240, 207, 121, 0.42)',
+        }}
+      >
+        <Trophy size={26} />
+        {isEn ? 'MATCH COMPLETE' : 'PERMAINAN SELESAI'}
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+          width: '100%',
+          maxWidth: 320,
+        }}
+      >
+        {rankedPlayers.map((p, idx) => (
+          <div
+            key={p.playerId}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '8px 12px',
+              borderRadius: 12,
+              background:
+                idx === 0
+                  ? 'rgba(226, 180, 90, 0.18)'
+                  : 'rgba(28, 19, 14, 0.88)',
+              border:
+                idx === 0
+                  ? '1.5px solid #e2b85b'
+                  : '1px solid rgba(226, 180, 90, 0.22)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  width: 22,
+                  fontWeight: 900,
+                  color: idx === 0 ? '#f0cf79' : '#c9b493',
+                }}
+              >
+                #{idx + 1}
+              </span>
+              <Avatar config={p.avatarConfig} size={24} />
+              <span style={{ fontWeight: 700, fontSize: 13, color: '#fbf2e2' }}>
+                {p.nickname}
+              </span>
+              {p.queenPocketed && <Crown size={14} color="#facc15" fill="#facc15" />}
+            </div>
+            <span style={{ fontWeight: 900, fontSize: 14, color: p.color }}>
+              {p.score} {isEn ? 'pts' : 'poin'}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+        {onReplay && (
+          <ArcadeButton onClick={onReplay}>
+            {isEn ? 'Play Again' : 'Main Lagi'}
+          </ArcadeButton>
+        )}
+        {onExit && (
+          <ArcadeButton variant="ghost" onClick={onExit}>
+            {exitLabel ?? (isEn ? 'Exit' : 'Keluar')}
+          </ArcadeButton>
+        )}
+      </div>
+    </div>
+  );
+
+  // Default 100% Pure First-Person 3D Café Tabletop mode
+  if (effectiveMode === '3d') {
+    return (
+      <div
+        ref={containerRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: 'clamp(460px, calc(100dvh - 110px), 780px)',
+          borderRadius: 18,
+          overflow: 'hidden',
+          border: '1px solid rgba(226, 180, 90, 0.28)',
+          background: '#120b08',
+          boxShadow: '0 18px 48px rgba(0, 0, 0, 0.55)',
+          touchAction: 'none',
+          userSelect: 'none',
+          cursor: isMyTurn
+            ? isDragging
+              ? dragMode === 'slide'
+                ? 'ew-resize'
+                : 'grabbing'
+              : 'grab'
+            : 'default',
+          color: '#f7ecda',
+          fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+        }}
+      >
+        <KarambolScene3D
+          view={view}
+          aim={aimPreview}
+          cameraRef={cameraRef}
+          isMyTurn={isMyTurn}
+          recenterKey={recenterKey}
+          onNudgeBaseline={handleNudgeBaseline}
+          onWebGLContextLost={() => setWebglSupported(false)}
+          fallback={fallbackElement}
+        />
+
+        {/* Ultra-thin floating espresso-brass corner HUD */}
+        <FirstPersonHud
+          turnLabel={hudTurnLabel}
+          timerText={view.phase === 'aiming' ? `${turnRemainingSec}s` : undefined}
+          timerUrgent={view.phase === 'aiming' && turnRemainingSec <= 5}
+          statusText={hudStatusText}
+          isSpectator={effectiveSpectator}
+          locale={locale}
+          onRecenter={() => {
+            sfx.click();
+            setRecenterKey((k) => k + 1);
+          }}
+          onSwitch2D={() => {
+            sfx.click();
+            setSliderDrawerOpen(false);
+            setRenderMode('2d');
+          }}
+          extraRight={
+            !effectiveSpectator && view.phase !== 'finished' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setSliderDrawerOpen((open) => !open);
+                }}
+                title={isEn ? 'Precision Sliders' : 'Panel Presisi'}
+                aria-label={isEn ? 'Precision Sliders' : 'Panel Presisi'}
+                aria-expanded={sliderDrawerOpen}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 30,
+                  height: 30,
+                  padding: 0,
+                  borderRadius: 999,
+                  background: sliderDrawerOpen
+                    ? 'rgba(226, 180, 90, 0.3)'
+                    : 'rgba(18, 12, 9, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  border: sliderDrawerOpen
+                    ? '1px solid rgba(240, 207, 121, 0.72)'
+                    : '1px solid rgba(226, 180, 90, 0.24)',
+                  boxShadow:
+                    '0 6px 18px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 224, 163, 0.08)',
+                  color: sliderDrawerOpen ? '#fde68a' : '#f3e3c6',
+                  cursor: 'pointer',
+                }}
+              >
+                <SlidersHorizontal size={13} strokeWidth={2.2} />
+              </button>
+            ) : undefined
+          }
+        />
+
+        {/* Brief non-blocking floating event toast */}
+        {showBanner && view.lastEvent && view.phase !== 'finished' && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: sliderDrawerOpen ? 204 : 18,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 22,
+              padding: '7px 16px',
+              borderRadius: 999,
+              background:
+                view.lastEvent.kind === 'queen'
+                  ? 'linear-gradient(135deg, rgba(153, 27, 27, 0.94), rgba(220, 38, 38, 0.92))'
+                  : view.lastEvent.kind === 'foul'
+                    ? 'linear-gradient(135deg, rgba(76, 5, 25, 0.94), rgba(190, 18, 60, 0.92))'
+                    : view.lastEvent.kind === 'pocket'
+                      ? 'linear-gradient(135deg, rgba(6, 95, 70, 0.94), rgba(5, 150, 105, 0.92))'
+                      : 'rgba(20, 13, 9, 0.88)',
+              border:
+                view.lastEvent.kind === 'queen'
+                  ? '1.5px solid #f0cf79'
+                  : '1px solid rgba(226, 180, 90, 0.42)',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+              color: '#fff8eb',
+              fontSize: 13,
+              fontWeight: 800,
+              letterSpacing: '0.02em',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            {view.lastEvent.text}
+          </div>
+        )}
+
+        {/* Optional floating translucent slider drawer (DEFAULT CLOSED) */}
+        {sliderDrawerOpen && !effectiveSpectator && view.phase !== 'finished' && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: 12,
+              right: 12,
+              zIndex: 25,
+              width: 'min(310px, calc(100% - 24px))',
+              padding: '10px 12px',
+              borderRadius: 14,
+              background: 'rgba(18, 12, 9, 0.84)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              border: '1px solid rgba(226, 180, 90, 0.3)',
+              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.56)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              opacity: isMyTurn ? 1 : 0.62,
+              cursor: 'default',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                fontSize: 11,
+                fontWeight: 800,
+                letterSpacing: '0.04em',
+                color: '#f0cf79',
+                textTransform: 'uppercase',
+              }}
+            >
+              <span>{isEn ? 'Precision Controls' : 'Kontrol Presisi'}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setSliderDrawerOpen(false);
+                }}
+                aria-label={isEn ? 'Close controls' : 'Tutup panel'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 22,
+                  height: 22,
+                  borderRadius: 999,
+                  background: 'rgba(226, 180, 90, 0.14)',
+                  border: '1px solid rgba(226, 180, 90, 0.28)',
+                  color: '#f3e3c6',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, fontWeight: 700 }}>
+              <span style={{ display: 'flex', justifyContent: 'space-between', color: '#e6d3b3' }}>
+                <span>{isEn ? 'Baseline' : 'Posisi'}</span>
+                <span style={{ color: '#f0cf79', fontVariantNumeric: 'tabular-nums' }}>
+                  {offsetDraft.toFixed(2)}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={-BASELINE_HALF_SPAN}
+                max={BASELINE_HALF_SPAN}
+                step={0.05}
+                value={offsetDraft}
+                disabled={!isMyTurn}
+                onChange={(e) => sendOffset(parseFloat(e.target.value))}
+                style={{ width: '100%', accentColor: '#e2b85b', cursor: isMyTurn ? 'pointer' : 'not-allowed' }}
+              />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, fontWeight: 700 }}>
+              <span style={{ display: 'flex', justifyContent: 'space-between', color: '#e6d3b3' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Crosshair size={11} />
+                  {isEn ? 'Angle' : 'Sudut'}
+                </span>
+                <span style={{ color: '#fde68a', fontVariantNumeric: 'tabular-nums' }}>
+                  {aimRelDeg > 0 ? `+${aimRelDeg}°` : `${aimRelDeg}°`}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={-82}
+                max={82}
+                step={1}
+                value={aimRelDeg}
+                disabled={!isMyTurn}
+                onChange={(e) => setAimRelDeg(parseFloat(e.target.value))}
+                style={{ width: '100%', accentColor: '#fbbf24', cursor: isMyTurn ? 'pointer' : 'not-allowed' }}
+              />
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, fontWeight: 700 }}>
+              <span style={{ display: 'flex', justifyContent: 'space-between', color: '#e6d3b3' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Flame size={11} />
+                  {isEn ? 'Power' : 'Tenaga'}
+                </span>
+                <span style={{ color: powerColor(powerDraft), fontVariantNumeric: 'tabular-nums' }}>
+                  {Math.round(powerDraft * 100)}%
+                </span>
+              </span>
+              <input
+                type="range"
+                min={MIN_SHOT_POWER}
+                max={MAX_SHOT_POWER}
+                step={0.01}
+                value={powerDraft}
+                disabled={!isMyTurn}
+                onChange={(e) => setPowerDraft(parseFloat(e.target.value))}
+                style={{
+                  width: '100%',
+                  accentColor: powerColor(powerDraft),
+                  cursor: isMyTurn ? 'pointer' : 'not-allowed',
+                }}
+              />
+            </label>
+
+            <ArcadeButton
+              disabled={!isMyTurn}
+              onClick={() => fireStrike()}
+              style={{
+                width: '100%',
+                minHeight: 36,
+                fontWeight: 900,
+                letterSpacing: '0.06em',
+              }}
+            >
+              {isEn ? 'STRIKE' : 'SENTIL!'}
+            </ArcadeButton>
+          </div>
+        )}
+
+        {podiumOverlay}
+      </div>
+    );
+  }
+
+  // Crisp 2D Classic SVG Board view (ONLY when toggled via 2D icon or WebGL unavailable)
   return (
     <div
       style={{
@@ -845,7 +1354,7 @@ export function Karambol3DStage({
         </div>
       </div>
 
-      {/* Main Playable Viewport */}
+      {/* Main Playable 2D Viewport */}
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
@@ -867,21 +1376,16 @@ export function Karambol3DStage({
           boxShadow: '0 14px 34px rgba(2, 6, 23, 0.5)',
           touchAction: 'none',
           userSelect: 'none',
-          cursor: isMyTurn ? (isDragging ? 'grabbing' : 'grab') : 'default',
+          cursor: isMyTurn
+            ? isDragging
+              ? dragMode === 'slide'
+                ? 'ew-resize'
+                : 'grabbing'
+              : 'grab'
+            : 'default',
         }}
       >
-        {effectiveMode === '3d' ? (
-          <KarambolScene3D
-            view={view}
-            aim={aimPreview}
-            cameraRef={cameraRef}
-            isMyTurn={isMyTurn}
-            onWebGLContextLost={() => setWebglSupported(false)}
-            fallback={fallbackElement}
-          />
-        ) : (
-          fallbackElement
-        )}
+        {fallbackElement}
 
         {/* Turn Status Pill */}
         {view.phase !== 'finished' && (
@@ -919,7 +1423,7 @@ export function Karambol3DStage({
                 : 'Meluncur…'
               : isMyTurn
                 ? isEn
-                  ? 'Your Turn — Pull Striker or Use Sliders'
+                  ? 'Your Turn — Drag Striker or Use Sliders'
                   : 'Giliranmu — Tarik Striker atau Pakai Panel'
                 : `${activePlayer?.nickname ?? ''} ${isEn ? 'is aiming…' : 'sedang membidik…'}`}
           </div>
@@ -960,104 +1464,10 @@ export function Karambol3DStage({
           </div>
         )}
 
-        {/* Finished Podium Overlay */}
-        {view.phase === 'finished' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(7, 11, 22, 0.78)',
-              backdropFilter: 'blur(6px)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12,
-              padding: 16,
-            }}
-          >
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 'clamp(22px, 4vw, 30px)',
-                fontWeight: 900,
-                color: '#facc15',
-                textShadow: '0 0 20px rgba(250, 204, 21, 0.45)',
-              }}
-            >
-              <Trophy size={26} />
-              {isEn ? 'MATCH COMPLETE' : 'PERMAINAN SELESAI'}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                width: '100%',
-                maxWidth: 320,
-              }}
-            >
-              {rankedPlayers.map((p, idx) => (
-                <div
-                  key={p.playerId}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '8px 12px',
-                    borderRadius: 12,
-                    background:
-                      idx === 0
-                        ? 'rgba(250, 204, 21, 0.16)'
-                        : 'rgba(30, 41, 59, 0.85)',
-                    border:
-                      idx === 0
-                        ? '1.5px solid #facc15'
-                        : '1px solid rgba(148, 163, 184, 0.25)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 22,
-                        fontWeight: 900,
-                        color: idx === 0 ? '#facc15' : '#94a3b8',
-                      }}
-                    >
-                      #{idx + 1}
-                    </span>
-                    <Avatar config={p.avatarConfig} size={24} />
-                    <span style={{ fontWeight: 700, fontSize: 13 }}>{p.nickname}</span>
-                    {p.queenPocketed && <Crown size={14} color="#facc15" fill="#facc15" />}
-                  </div>
-                  <span style={{ fontWeight: 900, fontSize: 14, color: p.color }}>
-                    {p.score} {isEn ? 'pts' : 'poin'}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-              {onReplay && (
-                <ArcadeButton onClick={onReplay}>
-                  {isEn ? 'Play Again' : 'Main Lagi'}
-                </ArcadeButton>
-              )}
-              {onExit && (
-                <ArcadeButton variant="ghost" onClick={onExit}>
-                  {exitLabel ?? (isEn ? 'Exit' : 'Keluar')}
-                </ArcadeButton>
-              )}
-            </div>
-          </div>
-        )}
+        {podiumOverlay}
       </div>
 
-      {/* Compact Dual Control Bar (Mobile-Friendly >= 390px) */}
+      {/* Compact Dual Control Bar (2D mode only) */}
       <div
         style={{
           display: 'grid',
@@ -1071,7 +1481,6 @@ export function Karambol3DStage({
           opacity: isMyTurn ? 1 : 0.58,
         }}
       >
-        {/* Baseline Slider */}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 700 }}>
           <span style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
             <span>{isEn ? 'Baseline' : 'Posisi'}</span>
@@ -1091,7 +1500,6 @@ export function Karambol3DStage({
           />
         </label>
 
-        {/* Angle Slider */}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 700 }}>
           <span style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -1114,7 +1522,6 @@ export function Karambol3DStage({
           />
         </label>
 
-        {/* Power Slider */}
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, fontWeight: 700 }}>
           <span style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -1141,7 +1548,6 @@ export function Karambol3DStage({
           />
         </label>
 
-        {/* Strike Action Button */}
         <div style={{ display: 'flex', justifyContent: 'stretch' }}>
           <ArcadeButton
             disabled={!isMyTurn}

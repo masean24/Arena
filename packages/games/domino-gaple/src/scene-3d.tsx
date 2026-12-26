@@ -1,29 +1,46 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  DiegeticButton3D,
+  DiegeticPlaque3D,
   makeTextLabelTexture,
   SeatedAvatar3D,
   TabletopCanvas,
   TabletopSurface,
 } from '@arenaverse/tabletop-3d';
-import type { DominoGaplePlayerView, DominoPublicPlayer, DominoSide, PlacedTile } from './core';
+import type {
+  DominoGaplePlayerView,
+  DominoPublicPlayer,
+  DominoSide,
+  DominoTile,
+  PlacedTile,
+} from './core';
 
 export interface DominoGapleScene3DProps {
   view: DominoGaplePlayerView;
   locale: 'id' | 'en';
   isSpectator?: boolean;
+  isMyTurn?: boolean;
+  canDraw?: boolean;
+  canPass?: boolean;
   selectedTileId: string | null;
   selectableSides: DominoSide[];
+  legalSideMap?: Map<string, DominoSide[]>;
+  shakeTileId?: string | null;
+  recenterKey?: number;
+  onTileClick?: (tile: DominoTile) => void;
   onPlaySide: (side: DominoSide) => void;
+  onDrawTile?: () => void;
+  onPass?: () => void;
+  onClearSelection?: () => void;
   onWebGLContextLost?: () => void;
 }
 
-const TABLE_WIDTH = 12.6;
-const TABLE_DEPTH = 8.4;
+const TABLE_WIDTH = 10.8;
+const TABLE_DEPTH = 7.0;
 
 const TILE_L = 1.12;
 const TILE_W = 0.56;
@@ -31,6 +48,11 @@ const TILE_H = 0.16;
 const TILE_GAP = 0.055;
 const ROW_PITCH = 1.42;
 const MAX_ROW_SPAN = 7.4;
+
+const RACK_TILE_W = 0.46;
+const RACK_TILE_H = 0.92;
+const RACK_TILE_D = 0.13;
+const RACK_TILT = -0.56;
 
 const PIP_COORDS: Record<number, Array<[number, number]>> = {
   0: [],
@@ -68,7 +90,11 @@ const PIP_COORDS: Record<number, Array<[number, number]>> = {
 };
 
 const tileFaceCache = new Map<string, THREE.CanvasTexture>();
+const uprightTileFaceCache = new Map<string, THREE.CanvasTexture>();
 let cachedTileBack: THREE.CanvasTexture | null = null;
+let cachedUprightTileBack: THREE.CanvasTexture | null = null;
+
+type RackTileVisualState = 'idle' | 'playable' | 'selected' | 'opening' | 'dimmed';
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -92,23 +118,37 @@ function drawHalfPips(
   ctx: CanvasRenderingContext2D,
   value: number,
   offsetX: number,
+  offsetY: number,
   halfW: number,
-  height: number,
+  halfH: number,
   isDouble: boolean,
+  dimmed = false,
 ): void {
   const coords = PIP_COORDS[value] ?? [];
   const useCoral = value === 6 || isDouble;
-  const pipColor = useCoral ? '#dc2626' : '#18181b';
-  const rimHighlight = useCoral ? 'rgba(254, 202, 202, 0.45)' : 'rgba(255, 255, 255, 0.35)';
+  const pipColor = dimmed
+    ? useCoral
+      ? '#9e4747'
+      : '#3b3733'
+    : useCoral
+      ? '#dc2626'
+      : '#18181b';
+  const rimHighlight = useCoral
+    ? dimmed
+      ? 'rgba(254, 202, 202, 0.2)'
+      : 'rgba(254, 202, 202, 0.45)'
+    : dimmed
+      ? 'rgba(255, 255, 255, 0.16)'
+      : 'rgba(255, 255, 255, 0.35)';
   const radius = value === 1 ? 26 : value === 6 ? 18 : 20;
   const padX = 28;
   const padY = 26;
   const innerW = halfW - padX * 2;
-  const innerH = height - padY * 2;
+  const innerH = halfH - padY * 2;
 
   for (const [nx, ny] of coords) {
     const cx = offsetX + padX + nx * innerW;
-    const cy = padY + ny * innerH;
+    const cy = offsetY + padY + ny * innerH;
 
     // Subtle recessed outer rim highlight
     ctx.beginPath();
@@ -125,7 +165,7 @@ function drawHalfPips(
     // Glossy enamel micro-dot inside pip
     ctx.beginPath();
     ctx.arc(cx - radius * 0.28, cy - radius * 0.28, radius * 0.24, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fillStyle = dimmed ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.24)';
     ctx.fill();
   }
 }
@@ -173,8 +213,8 @@ function getDominoFaceTexture(left: number, right: number, isHighlight: boolean)
   ctx.fillRect(width / 2 - 1.5, 24, 2, height - 48);
 
   // Draw left & right pip halves
-  drawHalfPips(ctx, left, 0, width / 2, height, isDouble);
-  drawHalfPips(ctx, right, width / 2, width / 2, height, isDouble);
+  drawHalfPips(ctx, left, 0, 0, width / 2, height, isDouble);
+  drawHalfPips(ctx, right, width / 2, 0, width / 2, height, isDouble);
 
   // Center brass spinner rivet
   ctx.beginPath();
@@ -198,6 +238,106 @@ function getDominoFaceTexture(left: number, right: number, isHighlight: boolean)
   texture.anisotropy = 4;
   texture.needsUpdate = true;
   tileFaceCache.set(key, texture);
+  return texture;
+}
+
+function getUprightDominoFaceTexture(
+  top: number,
+  bottom: number,
+  state: RackTileVisualState,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const key = `up:${top}-${bottom}-${state}`;
+  const existing = uprightTileFaceCache.get(key);
+  if (existing) return existing;
+
+  const width = 256;
+  const height = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const isDouble = top === bottom;
+  const dimmed = state === 'dimmed';
+  ctx.clearRect(0, 0, width, height);
+
+  // Warm ivory domino body (slightly subdued when non-playable)
+  roundRect(ctx, 6, 6, width - 12, height - 12, 26);
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  if (dimmed) {
+    grad.addColorStop(0, '#d8cfbe');
+    grad.addColorStop(0.55, '#c7bda8');
+    grad.addColorStop(1, '#b5a88f');
+  } else {
+    grad.addColorStop(0, '#fffef9');
+    grad.addColorStop(0.52, '#f7f0e2');
+    grad.addColorStop(1, '#e8dcc2');
+  }
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // State-aware emerald / gold / amber rim
+  const borderColor =
+    state === 'selected'
+      ? '#fbbf24'
+      : state === 'opening'
+        ? '#f59e0b'
+        : state === 'playable'
+          ? '#34d399'
+          : dimmed
+            ? '#8f826d'
+            : '#b8a682';
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = state === 'selected' ? 14 : state === 'playable' || state === 'opening' ? 11 : 6;
+  ctx.stroke();
+
+  // Soft inner bevel line
+  roundRect(ctx, 20, 20, width - 40, height - 40, 18);
+  ctx.strokeStyle =
+    state === 'selected'
+      ? 'rgba(251, 191, 36, 0.7)'
+      : state === 'opening'
+        ? 'rgba(245, 158, 11, 0.58)'
+        : state === 'playable'
+          ? 'rgba(212, 175, 55, 0.5)'
+          : 'rgba(92, 58, 33, 0.16)';
+  ctx.lineWidth = state === 'selected' || state === 'playable' || state === 'opening' ? 4 : 3;
+  ctx.stroke();
+
+  // Horizontal center antique brass divider bar
+  ctx.fillStyle = dimmed ? '#736041' : '#8f6e2d';
+  ctx.fillRect(26, height / 2 - 4, width - 52, 8);
+  ctx.fillStyle = dimmed ? 'rgba(254, 240, 138, 0.18)' : 'rgba(254, 240, 138, 0.52)';
+  ctx.fillRect(26, height / 2 - 1.5, width - 52, 2);
+
+  // Top & bottom pip halves
+  drawHalfPips(ctx, top, 0, 0, width, height / 2, isDouble, dimmed);
+  drawHalfPips(ctx, bottom, 0, height / 2, width, height / 2, isDouble, dimmed);
+
+  // Center antique brass spinner rivet
+  ctx.beginPath();
+  ctx.arc(width / 2, height / 2, 13, 0, Math.PI * 2);
+  const rivet = ctx.createRadialGradient(
+    width / 2 - 4,
+    height / 2 - 4,
+    2,
+    width / 2,
+    height / 2,
+    13,
+  );
+  rivet.addColorStop(0, dimmed ? '#d4c38a' : '#fef08a');
+  rivet.addColorStop(0.55, dimmed ? '#9e8438' : '#d4af37');
+  rivet.addColorStop(1, '#5e4416');
+  ctx.fillStyle = rivet;
+  ctx.fill();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  uprightTileFaceCache.set(key, texture);
   return texture;
 }
 
@@ -247,6 +387,51 @@ function getDominoBackTexture(): THREE.CanvasTexture | null {
   return texture;
 }
 
+function getUprightDominoBackTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedUprightTileBack) return cachedUprightTileBack;
+
+  const width = 128;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  roundRect(ctx, 4, 4, width - 8, height - 8, 16);
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, '#f5ecd9');
+  grad.addColorStop(1, '#dfd0b3');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.strokeStyle = '#a89370';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  roundRect(ctx, 14, 14, width - 28, height - 28, 10);
+  ctx.strokeStyle = 'rgba(120, 87, 26, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#c9a23b';
+  ctx.fillRect(-10, -10, 20, 20);
+  ctx.fillStyle = '#4a2c1a';
+  ctx.fillRect(-5, -5, 10, 10);
+  ctx.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  cachedUprightTileBack = texture;
+  return texture;
+}
+
 interface PlacedLayoutItem {
   tile: PlacedTile;
   x: number;
@@ -269,7 +454,7 @@ function computeSerpentineChainLayout(chain: readonly PlacedTile[]): ChainLayout
   if (chain.length === 0) {
     return {
       items: [],
-      scale: 1,
+      scale: 0.9,
       leftMarker: { x: -1.1, z: 0, rotY: 0 },
       rightMarker: { x: 1.1, z: 0, rotY: 0 },
     };
@@ -295,12 +480,10 @@ function computeSerpentineChainLayout(chain: readonly PlacedTile[]): ChainLayout
     } else {
       const candidateEdge = prevEdgeX + dir * (TILE_GAP + spanX);
       if (Math.abs(candidateEdge) > MAX_ROW_SPAN / 2) {
-        // Wrap smoothly to next serpentine row, aligning right under previous tile's outer end
         row += 1;
         cursorZ += ROW_PITCH;
         const anchorCenterX = raw[i - 1].x;
         dir = (dir * -1) as 1 | -1;
-        // Start slightly inward so the bent row reads cleanly under the previous end
         cursorX = anchorCenterX;
         prevEdgeX = cursorX + dir * halfX;
       } else {
@@ -322,7 +505,6 @@ function computeSerpentineChainLayout(chain: readonly PlacedTile[]): ChainLayout
     });
   }
 
-  // Compute bounding box including space for left & right end drop markers
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -336,9 +518,10 @@ function computeSerpentineChainLayout(chain: readonly PlacedTile[]): ChainLayout
 
   const centerX = (minX + maxX) / 2;
   const centerZ = (minZ + maxZ) / 2;
-  const spanW = Math.max(0.1, maxX - minX + 1.8);
+  const spanW = Math.max(0.1, maxX - minX + 1.85);
   const spanD = Math.max(0.1, maxZ - minZ + 0.9);
-  const scale = Math.min(1.02, 8.2 / spanW, 4.35 / spanD);
+  // Fit neatly between opponent diegetic plaques and the front walnut tile rack
+  const scale = Math.min(0.88, 6.2 / spanW, 2.45 / spanD);
 
   const items = raw.map((it) => ({
     ...it,
@@ -370,10 +553,10 @@ interface SeatPose {
   scale: number;
 }
 
-const SEAT_WEST: SeatPose = { position: [-5.55, 0, -0.1], rotationY: Math.PI / 2, scale: 0.9 };
-const SEAT_NORTH: SeatPose = { position: [0, 0, -3.55], rotationY: 0, scale: 0.92 };
-const SEAT_EAST: SeatPose = { position: [5.55, 0, -0.1], rotationY: -Math.PI / 2, scale: 0.9 };
-const SEAT_SOUTH: SeatPose = { position: [0, 0, 3.55], rotationY: Math.PI, scale: 0.88 };
+const SEAT_WEST: SeatPose = { position: [-4.45, 0, -0.55], rotationY: Math.PI / 2, scale: 0.84 };
+const SEAT_NORTH: SeatPose = { position: [0, 0, -2.72], rotationY: 0, scale: 0.86 };
+const SEAT_EAST: SeatPose = { position: [4.45, 0, -0.55], rotationY: -Math.PI / 2, scale: 0.84 };
+const SEAT_SOUTH: SeatPose = { position: [0, 0, 2.68], rotationY: Math.PI, scale: 0.82 };
 
 function assignSeats(
   players: readonly DominoPublicPlayer[],
@@ -463,7 +646,7 @@ function DominoTileMesh3D({
           />
         </mesh>
 
-        {/* Underside back texture (just in case camera peeks low) */}
+        {/* Underside back texture */}
         <mesh position={[0, 0.001, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <planeGeometry args={[TILE_L - 0.02, TILE_W - 0.02]} />
           <meshStandardMaterial map={backTex ?? undefined} color="#e8dcc4" roughness={0.5} />
@@ -511,108 +694,162 @@ function ChainConnectorTrack({ items }: { items: readonly PlacedLayoutItem[] }) 
   );
 }
 
+/**
+ * Pure 3D pulsing target pad at an open end of the serpentine chain (zero HTML).
+ */
 function EndDropMarker3D({
   position,
   side,
   pipValue,
   locale,
+  badgeScale = 1,
   onClick,
 }: {
   position: [number, number, number];
   side: DominoSide;
   pipValue: number | null;
   locale: 'id' | 'en';
+  badgeScale?: number;
   onClick: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
   const pulseRef = useRef<THREE.Mesh | null>(null);
   const matRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const badgeRef = useRef<THREE.Group | null>(null);
 
   const color = side === 'left' ? '#22d3ee' : '#f59e0b';
   const label =
     side === 'left'
       ? locale === 'id'
-        ? `← KIRI${pipValue !== null ? ` [${pipValue}]` : ''}`
-        : `← LEFT${pipValue !== null ? ` [${pipValue}]` : ''}`
+        ? `◀ KIRI${pipValue !== null ? ` [${pipValue}]` : ''}`
+        : `◀ LEFT${pipValue !== null ? ` [${pipValue}]` : ''}`
       : locale === 'id'
-        ? `${pipValue !== null ? `[${pipValue}] ` : ''}KANAN →`
-        : `${pipValue !== null ? `[${pipValue}] ` : ''}RIGHT →`;
+        ? `${pipValue !== null ? `[${pipValue}] ` : ''}KANAN ▶`
+        : `${pipValue !== null ? `[${pipValue}] ` : ''}RIGHT ▶`;
+
+  const badgeTex = useMemo(
+    () =>
+      makeTextLabelTexture({
+        text: label,
+        width: 320,
+        height: 96,
+        background: side === 'left' ? '#082f3a' : '#3a2408',
+        textColor: side === 'left' ? '#67e8f9' : '#fde68a',
+        borderColor: color,
+        borderWidth: 6,
+        borderRadius: 48,
+        fontSize: 38,
+        fontWeight: 900,
+        paddingX: 20,
+        cacheKey: `end-pad:${side}:${pipValue ?? 'open'}:${locale}`,
+      }),
+    [label, side, pipValue, color, locale],
+  );
+
+  useEffect(() => {
+    if (hovered && typeof document !== 'undefined') {
+      document.body.style.cursor = 'pointer';
+    }
+    return () => {
+      if (hovered && typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [hovered]);
 
   useFrame(({ clock }) => {
-    const p = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 5.2);
+    const t = clock.getElapsedTime();
+    const p = 0.5 + 0.5 * Math.sin(t * 5.2);
     if (pulseRef.current) {
-      const s = (hovered ? 1.12 : 1) + p * 0.1;
+      const s = (hovered ? 1.15 : 1) + p * 0.14;
       pulseRef.current.scale.set(s, s, 1);
     }
     if (matRef.current) {
-      matRef.current.opacity = hovered ? 0.92 : 0.48 + p * 0.36;
+      matRef.current.opacity = hovered ? 0.96 : 0.48 + p * 0.4;
+    }
+    if (badgeRef.current) {
+      badgeRef.current.position.y = 0.48 + p * 0.08 + (hovered ? 0.08 : 0);
     }
   });
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    onClick();
+  };
 
   return (
     <group position={position}>
       {/* Glowing landing ring */}
       <mesh ref={pulseRef} position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.38, 0.56, 28]} />
-        <meshBasicMaterial ref={matRef} color={color} transparent opacity={0.8} side={THREE.DoubleSide} />
+        <ringGeometry args={[0.4, 0.62, 32]} />
+        <meshBasicMaterial
+          ref={matRef}
+          color={color}
+          transparent
+          opacity={0.85}
+          side={THREE.DoubleSide}
+        />
       </mesh>
 
-      {/* Clickable translucent puck */}
+      {/* Clickable glowing puck */}
       <mesh
         position={[0, 0.075, 0]}
-        onClick={(e) => {
-          e.stopPropagation();
-          onClick();
-        }}
+        onClick={handleClick}
         onPointerOver={(e) => {
           e.stopPropagation();
           setHovered(true);
-          if (typeof document !== 'undefined') document.body.style.cursor = 'pointer';
         }}
-        onPointerOut={() => {
+        onPointerOut={(e) => {
+          e.stopPropagation();
           setHovered(false);
-          if (typeof document !== 'undefined') document.body.style.cursor = 'auto';
         }}
       >
-        <cylinderGeometry args={[0.42, 0.44, 0.11, 24]} />
+        <cylinderGeometry args={[0.44, 0.46, 0.12, 24]} />
         <meshStandardMaterial
           color={color}
           emissive={color}
-          emissiveIntensity={hovered ? 1.45 : 0.85}
+          emissiveIntensity={hovered ? 1.6 : 0.95}
           transparent
-          opacity={hovered ? 0.92 : 0.72}
+          opacity={hovered ? 0.94 : 0.78}
           roughness={0.22}
           metalness={0.25}
         />
       </mesh>
 
-      {/* Crisp floating side label */}
-      <Html center position={[0, 0.54, 0]} distanceFactor={13} zIndexRange={[18, 0]}>
-        <button
-          type="button"
-          onClick={onClick}
-          style={{
-            border: `1.5px solid ${color}`,
-            background: 'rgba(11, 16, 32, 0.92)',
-            color,
-            borderRadius: 999,
-            padding: '4px 10px',
-            fontSize: 10,
-            fontWeight: 900,
-            letterSpacing: '0.06em',
-            whiteSpace: 'nowrap',
-            cursor: 'pointer',
-            boxShadow: `0 0 14px ${color}88, 0 4px 12px rgba(0,0,0,0.6)`,
-            fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+      {/* Diegetic 3D tilted badge (zero HTML) */}
+      <group ref={badgeRef} scale={[badgeScale, badgeScale, badgeScale]}>
+        <mesh
+          rotation={[-0.64, 0, 0]}
+          onClick={handleClick}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+          }}
+          onPointerOut={(e) => {
+            e.stopPropagation();
+            setHovered(false);
           }}
         >
-          {label}
-        </button>
-      </Html>
+          <planeGeometry args={[1.28, 0.38]} />
+          <meshStandardMaterial
+            map={badgeTex ?? undefined}
+            color="#ffffff"
+            emissive={color}
+            emissiveIntensity={hovered ? 0.65 : 0.35}
+            transparent
+            roughness={0.3}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
     </group>
   );
 }
 
+/**
+ * Standing upright ivory domino rack for each opponent bust, positioned cleanly above their
+ * diegetic brass nameplate so neither clips nor occludes the other.
+ */
 function OpponentDominoRack3D({
   position,
   rotationY,
@@ -626,36 +863,45 @@ function OpponentDominoRack3D({
   handCount: number;
   lowAlert: boolean;
 }) {
-  const backTex = useMemo(() => getDominoBackTexture(), []);
+  const backTex = useMemo(() => getUprightDominoBackTexture(), []);
   const visible = Math.min(10, Math.max(0, handCount));
   if (visible === 0) return null;
 
+  const rackW = Math.max(1.18, visible * 0.23 + 0.26);
+
   return (
     <group position={position} rotation={[0, rotationY, 0]} scale={scale}>
+      {/* Grounded sculpted stand legs keeping tiles elevated above the front DiegeticPlaque3D */}
+      {[-rackW * 0.36, rackW * 0.36].map((lx) => (
+        <mesh key={lx} position={[lx, 0.17, 0.58]} castShadow receiveShadow>
+          <boxGeometry args={[0.1, 0.34, 0.14]} />
+          <meshStandardMaterial color="#2c190e" roughness={0.5} metalness={0.12} />
+        </mesh>
+      ))}
       {/* Compact wooden tile rack lip */}
-      <mesh position={[0, 0.06, 0.86]} castShadow receiveShadow>
-        <boxGeometry args={[Math.max(1.2, visible * 0.25 + 0.3), 0.12, 0.22]} />
+      <mesh position={[0, 0.34, 0.58]} castShadow receiveShadow>
+        <boxGeometry args={[rackW, 0.08, 0.18]} />
         <meshStandardMaterial
           color={lowAlert ? '#7c2d12' : '#3b2113'}
-          roughness={0.48}
+          roughness={0.46}
           metalness={0.14}
         />
       </mesh>
       {/* Upright fanned ivory domino tiles */}
-      <group position={[0, 0.26, 0.88]}>
+      <group position={[0, 0.55, 0.58]}>
         {Array.from({ length: visible }).map((_, idx) => {
           const norm = visible === 1 ? 0 : idx / (visible - 1) - 0.5;
-          const x = norm * Math.min(1.65, visible * 0.24);
-          const archZ = Math.cos(norm * 1.4) * 0.06;
+          const x = norm * Math.min(1.58, visible * 0.21);
+          const archZ = Math.cos(norm * 1.4) * 0.045;
           return (
             <mesh
               key={idx}
               position={[x, 0, archZ]}
-              rotation={[-0.18, 0, -norm * 0.12]}
+              rotation={[-0.14, 0, -norm * 0.1]}
               castShadow
               receiveShadow
             >
-              <boxGeometry args={[0.21, 0.42, 0.085]} />
+              <boxGeometry args={[0.19, 0.38, 0.08]} />
               <meshStandardMaterial
                 map={backTex ?? undefined}
                 color={lowAlert ? '#fde68a' : '#f3e9d4'}
@@ -703,46 +949,498 @@ function LowTileWarningGlow({
   );
 }
 
-function BoneyardStack3D({ count, locale }: { count: number; locale: 'id' | 'en' }) {
+/**
+ * Clickable physical 3D boneyard stack on the left wooden rim with a diegetic plaque.
+ */
+function BoneyardStack3D({
+  count,
+  canDraw,
+  locale,
+  onDrawTile,
+}: {
+  count: number;
+  canDraw: boolean;
+  locale: 'id' | 'en';
+  onDrawTile?: () => void;
+}) {
   const backTex = useMemo(() => getDominoBackTexture(), []);
-  if (count <= 0) return null;
+  const [hovered, setHovered] = useState(false);
+  const ringRef = useRef<THREE.Mesh | null>(null);
+  const ringMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const topLiftRef = useRef<THREE.Group | null>(null);
 
-  const layers = Math.min(7, count);
+  const interactive = canDraw && count > 0 && Boolean(onDrawTile);
+
+  useEffect(() => {
+    if (hovered && interactive && typeof document !== 'undefined') {
+      document.body.style.cursor = 'pointer';
+    }
+    return () => {
+      if (hovered && typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [hovered, interactive]);
+
+  useFrame(({ clock }, delta) => {
+    const t = clock.getElapsedTime();
+    if (ringRef.current && ringMatRef.current) {
+      const p = 0.5 + 0.5 * Math.sin(t * 4.6);
+      const s = (hovered ? 1.1 : 1) + p * 0.1;
+      ringRef.current.scale.set(s, s, 1);
+      ringMatRef.current.opacity = hovered ? 0.94 : 0.45 + p * 0.4;
+    }
+    if (topLiftRef.current) {
+      const targetY = interactive && hovered ? 0.08 : 0;
+      const alpha = 1 - Math.exp(-16 * Math.min(delta, 0.05));
+      topLiftRef.current.position.y += (targetY - topLiftRef.current.position.y) * alpha;
+    }
+  });
+
+  const layers = Math.min(10, Math.max(0, count));
+
   return (
-    <group position={[4.55, 0, -2.55]}>
-      {Array.from({ length: layers }).map((_, idx) => {
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
-        return (
-          <mesh
-            key={idx}
-            position={[col * 0.68 - 0.34, 0.08 + Math.floor(row / 2) * 0.17, (row % 2) * 0.42 - 0.2]}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[0.62, 0.14, 0.32]} />
-            <meshStandardMaterial map={backTex ?? undefined} color="#efe4cd" roughness={0.38} />
+    <group position={[-3.48, 0, 1.56]} rotation={[0, 0.28, 0]}>
+      {/* Recessed brass felt tray mat beneath the boneyard */}
+      <mesh position={[0, 0.015, 0]} receiveShadow>
+        <boxGeometry args={[1.64, 0.03, 1.06]} />
+        <meshStandardMaterial
+          color="#26160d"
+          roughness={0.55}
+          metalness={0.14}
+        />
+      </mesh>
+      <mesh position={[0, 0.032, 0]} receiveShadow>
+        <boxGeometry args={[1.52, 0.01, 0.94]} />
+        <meshStandardMaterial
+          color="#0e2c24"
+          roughness={0.86}
+          metalness={0.05}
+        />
+      </mesh>
+
+      {/* Glowing pulsing ring when drawing from the boneyard is required */}
+      {interactive && (
+        <mesh ref={ringRef} position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.84, 1.02, 36]} />
+          <meshBasicMaterial
+            ref={ringMatRef}
+            color="#34d399"
+            transparent
+            opacity={0.78}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
+
+      {/* Clickable stacked face-down ivory domino tiles */}
+      <group
+        ref={topLiftRef}
+        onClick={(e) => {
+          if (!interactive) return;
+          e.stopPropagation();
+          onDrawTile?.();
+        }}
+        onPointerOver={(e) => {
+          if (!interactive) return;
+          e.stopPropagation();
+          setHovered(true);
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          setHovered(false);
+        }}
+      >
+        {Array.from({ length: layers }).map((_, idx) => {
+          const col = idx % 2;
+          const level = Math.floor(idx / 4);
+          const row = Math.floor((idx % 4) / 2);
+          const x = col * 0.7 - 0.35;
+          const z = row * 0.39 - 0.195;
+          const y = 0.04 + 0.07 + level * 0.148;
+          const isTopLayer = idx >= layers - 2;
+          return (
+            <mesh key={idx} position={[x, y, z]} castShadow receiveShadow>
+              <boxGeometry args={[0.64, 0.14, 0.33]} />
+              <meshStandardMaterial
+                map={backTex ?? undefined}
+                color={interactive && isTopLayer ? '#fef3c7' : '#efe4cd'}
+                emissive={interactive && isTopLayer ? '#34d399' : '#000000'}
+                emissiveIntensity={interactive && isTopLayer ? (hovered ? 0.42 : 0.2) : 0}
+                roughness={0.36}
+                metalness={0.08}
+              />
+            </mesh>
+          );
+        })}
+      </group>
+
+      {/* Tiny grounded diegetic walnut-and-brass count plaque right beside the stack */}
+      <DiegeticPlaque3D
+        position={[0, 0, 0.76]}
+        width={1.32}
+        height={0.4}
+        title={locale === 'id' ? 'SISA BATU' : 'BONEYARD'}
+        subtitle={
+          count > 0
+            ? canDraw
+              ? locale === 'id'
+                ? `${count} · KLIK`
+                : `${count} · CLICK`
+              : `${count}`
+            : locale === 'id'
+              ? 'KOSONG'
+              : 'EMPTY'
+        }
+        statusPill={interactive ? (locale === 'id' ? 'AMBIL' : 'DRAW') : undefined}
+        accentColor="#34d399"
+        active={interactive}
+        tiltX={-0.56}
+      />
+    </group>
+  );
+}
+
+/**
+ * Individual standing ivory double-six tile resting inside the carved walnut rack.
+ */
+function RackTileMesh3D({
+  tile,
+  x,
+  tileScale,
+  visualState,
+  isDualEnd,
+  interactive,
+  isShaking,
+  onClick,
+}: {
+  tile: DominoTile;
+  x: number;
+  tileScale: number;
+  visualState: RackTileVisualState;
+  isDualEnd: boolean;
+  interactive: boolean;
+  isShaking: boolean;
+  onClick: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const hoveredRef = useRef(false);
+  const animRef = useRef<THREE.Group | null>(null);
+  const shakeAgeRef = useRef(1);
+  const prevShakeRef = useRef(false);
+
+  const faceTex = useMemo(
+    () => getUprightDominoFaceTexture(tile.a, tile.b, visualState),
+    [tile.a, tile.b, visualState],
+  );
+  const backTex = useMemo(() => getUprightDominoBackTexture(), []);
+
+  useEffect(() => {
+    hoveredRef.current = hovered;
+    if (hovered && interactive && typeof document !== 'undefined') {
+      document.body.style.cursor = 'pointer';
+    }
+    return () => {
+      if (hovered && typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [hovered, interactive]);
+
+  useEffect(() => {
+    if (isShaking && !prevShakeRef.current) {
+      shakeAgeRef.current = 0;
+    }
+    prevShakeRef.current = isShaking;
+  }, [isShaking]);
+
+  const w = RACK_TILE_W * tileScale;
+  const h = RACK_TILE_H * tileScale;
+  const d = RACK_TILE_D * tileScale;
+  const baseRestY = 0.085 + (Math.cos(Math.abs(RACK_TILT)) * h) / 2;
+
+  const isSelected = visualState === 'selected';
+  const isPlayable = visualState === 'playable' || visualState === 'opening' || isSelected;
+  const isDimmed = visualState === 'dimmed';
+
+  const currentYRef = useRef(baseRestY);
+  const currentZRef = useRef(0);
+  const currentRotXRef = useRef(RACK_TILT);
+
+  useFrame((_, delta) => {
+    if (!animRef.current) return;
+    const dt = Math.min(delta, 0.05);
+    const alpha = 1 - Math.exp(-16 * dt);
+
+    const goalY = isSelected
+      ? baseRestY + 0.42
+      : hoveredRef.current && isPlayable
+        ? baseRestY + 0.16
+        : baseRestY;
+    const goalZ = isSelected
+      ? 0.18
+      : hoveredRef.current && isPlayable
+        ? 0.09
+        : 0;
+    const goalRotX = isSelected
+      ? RACK_TILT - 0.1
+      : hoveredRef.current && isPlayable
+        ? RACK_TILT - 0.05
+        : RACK_TILT;
+
+    currentYRef.current += (goalY - currentYRef.current) * alpha;
+    currentZRef.current += (goalZ - currentZRef.current) * alpha;
+    currentRotXRef.current += (goalRotX - currentRotXRef.current) * alpha;
+
+    let shakeX = 0;
+    if (shakeAgeRef.current < 1) {
+      shakeAgeRef.current = Math.min(1, shakeAgeRef.current + dt * 3.8);
+      shakeX = Math.sin(shakeAgeRef.current * Math.PI * 5) * (1 - shakeAgeRef.current) * 0.08;
+    }
+
+    animRef.current.position.set(shakeX, currentYRef.current, currentZRef.current);
+    animRef.current.rotation.set(currentRotXRef.current, 0, 0);
+  });
+
+  const rimColor = isSelected
+    ? '#fbbf24'
+    : visualState === 'opening'
+      ? '#f59e0b'
+      : visualState === 'playable'
+        ? hovered
+          ? '#6ee7b7'
+          : '#34d399'
+        : isDimmed
+          ? '#a89f8d'
+          : '#e5d7bd';
+
+  const emissiveColor = isSelected
+    ? '#fbbf24'
+    : visualState === 'opening'
+      ? '#f59e0b'
+      : visualState === 'playable'
+        ? '#34d399'
+        : '#000000';
+
+  const emissiveIntensity = isSelected
+    ? 0.55
+    : visualState === 'opening'
+      ? hovered
+        ? 0.48
+        : 0.3
+      : visualState === 'playable'
+        ? hovered
+          ? 0.42
+          : 0.16
+        : 0;
+
+  return (
+    <group position={[x, 0, 0]}>
+      {/* Animated upright tile group (never bind JSX position/rotation on animated ref) */}
+      <group
+        ref={animRef}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          setHovered(true);
+        }}
+        onPointerOut={(e) => {
+          e.stopPropagation();
+          setHovered(false);
+        }}
+      >
+        {/* Warm golden halo behind selected or hovered playable tile */}
+        {(isSelected || (hovered && isPlayable)) && (
+          <mesh position={[0, 0, -d * 0.48]}>
+            <planeGeometry args={[w + 0.12, h + 0.12]} />
+            <meshBasicMaterial
+              color={isSelected ? '#fbbf24' : '#34d399'}
+              transparent
+              opacity={isSelected ? 0.48 : 0.28}
+              side={THREE.DoubleSide}
+            />
           </mesh>
+        )}
+
+        {/* Solid ivory domino body */}
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[w, h, d]} />
+          <meshStandardMaterial
+            color={rimColor}
+            emissive={emissiveColor}
+            emissiveIntensity={emissiveIntensity}
+            roughness={isDimmed ? 0.56 : 0.3}
+            metalness={0.08}
+          />
+        </mesh>
+
+        {/* Crisp high-DPI portrait pip face facing squarely toward player's eyes */}
+        <mesh position={[0, 0, d / 2 + 0.003]}>
+          <planeGeometry args={[w - 0.014, h - 0.014]} />
+          <meshStandardMaterial
+            map={faceTex ?? undefined}
+            color={isDimmed ? '#d2c9b8' : '#ffffff'}
+            emissive={emissiveColor}
+            emissiveIntensity={isSelected ? 0.2 : isPlayable && hovered ? 0.12 : 0}
+            roughness={isDimmed ? 0.54 : 0.24}
+            metalness={0.05}
+          />
+        </mesh>
+
+        {/* Back face with decorative brass diamond emblem */}
+        <mesh position={[0, 0, -d / 2 - 0.002]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[w - 0.016, h - 0.016]} />
+          <meshStandardMaterial
+            map={backTex ?? undefined}
+            color="#e8dcc4"
+            roughness={0.48}
+          />
+        </mesh>
+
+        {/* Subtle antique-gold top crest indicator when a tile fits BOTH open ends */}
+        {isDualEnd && (
+          <mesh position={[0, h / 2 + 0.016, 0]}>
+            <boxGeometry args={[w * 0.62, 0.028, d * 0.92]} />
+            <meshStandardMaterial
+              color="#fbbf24"
+              emissive="#f59e0b"
+              emissiveIntensity={0.85}
+              metalness={0.78}
+              roughness={0.22}
+            />
+          </mesh>
+        )}
+      </group>
+    </group>
+  );
+}
+
+/**
+ * Physical carved walnut domino rack resting along the front wooden rim directly in front
+ * of the player's seated first-person POV.
+ */
+function PlayerDominoRack3D({
+  hand,
+  isMyTurn,
+  mustPlayOpeningTileId,
+  selectedTileId,
+  legalSideMap,
+  shakeTileId,
+  onTileClick,
+}: {
+  hand: readonly DominoTile[];
+  isMyTurn: boolean;
+  mustPlayOpeningTileId: string | null;
+  selectedTileId: string | null;
+  legalSideMap: Map<string, DominoSide[]>;
+  shakeTileId: string | null;
+  onTileClick: (tile: DominoTile) => void;
+}) {
+  const count = hand.length;
+  const maxSpan = 4.55;
+  const step = count <= 1 ? 0 : Math.min(0.55, maxSpan / count);
+  const tileScale = count > 8 ? Math.max(0.68, (step - 0.04) / RACK_TILE_W) : 1;
+  const innerSpan = count <= 1 ? RACK_TILE_W : (count - 1) * step + RACK_TILE_W * tileScale;
+  const rackWidth = Math.max(2.9, innerSpan + 0.62);
+
+  const ledMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  useFrame(({ clock }) => {
+    if (!ledMatRef.current) return;
+    if (isMyTurn) {
+      const p = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 3.8);
+      ledMatRef.current.emissiveIntensity = 0.75 + p * 0.65;
+    } else {
+      ledMatRef.current.emissiveIntensity = 0;
+    }
+  });
+
+  return (
+    <group position={[0, 0, 2.48]}>
+      {/* Grounded sculpted dark walnut rack plinth */}
+      <mesh position={[0, 0.045, 0.02]} castShadow receiveShadow>
+        <boxGeometry args={[rackWidth, 0.09, 0.58]} />
+        <meshStandardMaterial color="#382012" roughness={0.44} metalness={0.1} />
+      </mesh>
+
+      {/* Beveled front retaining rail lip cradling the upright ivory tiles */}
+      <mesh position={[0, 0.115, 0.25]} castShadow receiveShadow>
+        <boxGeometry args={[rackWidth, 0.11, 0.095]} />
+        <meshStandardMaterial color="#4a2b18" roughness={0.38} metalness={0.1} />
+      </mesh>
+
+      {/* Rear angled walnut backrest support */}
+      <mesh position={[0, 0.22, -0.22]} rotation={[RACK_TILT, 0, 0]} castShadow receiveShadow>
+        <boxGeometry args={[rackWidth - 0.08, 0.34, 0.065]} />
+        <meshStandardMaterial color="#2f1a0f" roughness={0.48} metalness={0.08} />
+      </mesh>
+
+      {/* Brushed antique brass front trim bar */}
+      <mesh position={[0, 0.095, 0.302]}>
+        <boxGeometry args={[rackWidth - 0.16, 0.026, 0.02]} />
+        <meshStandardMaterial
+          color={isMyTurn ? '#f0cf79' : '#c9a24b'}
+          metalness={0.82}
+          roughness={0.24}
+        />
+      </mesh>
+
+      {/* Active-turn subtle emerald/gold LED accent strip */}
+      <mesh position={[0, 0.024, 0.31]}>
+        <boxGeometry args={[rackWidth * 0.72, 0.022, 0.016]} />
+        <meshStandardMaterial
+          ref={ledMatRef}
+          color={isMyTurn ? '#34d399' : '#26160d'}
+          emissive={isMyTurn ? '#34d399' : '#000000'}
+          emissiveIntensity={isMyTurn ? 1.0 : 0}
+          roughness={0.3}
+        />
+      </mesh>
+
+      {/* Carved brass end-cap finials on left & right of rack */}
+      {[-rackWidth / 2, rackWidth / 2].map((ex) => (
+        <group key={ex} position={[ex, 0.085, 0.02]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[0.09, 0.17, 0.61]} />
+            <meshStandardMaterial color="#c9a24b" metalness={0.8} roughness={0.26} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Upright ivory domino tiles seated squarely in the walnut groove */}
+      {hand.map((tile, idx) => {
+        const sides = legalSideMap.get(tile.id) ?? [];
+        const playable = isMyTurn && sides.length > 0;
+        const isSelected = selectedTileId === tile.id;
+        const isOpening = isMyTurn && tile.id === mustPlayOpeningTileId;
+        const isDualEnd = isMyTurn && sides.length === 2;
+        const visualState: RackTileVisualState = isSelected
+          ? 'selected'
+          : isOpening
+            ? 'opening'
+            : playable
+              ? 'playable'
+              : isMyTurn
+                ? 'dimmed'
+                : 'idle';
+        const x = count === 1 ? 0 : (idx - (count - 1) / 2) * step;
+
+        return (
+          <RackTileMesh3D
+            key={tile.id}
+            tile={tile}
+            x={x}
+            tileScale={tileScale}
+            visualState={visualState}
+            isDualEnd={isDualEnd}
+            interactive={playable}
+            isShaking={shakeTileId === tile.id}
+            onClick={() => onTileClick(tile)}
+          />
         );
       })}
-      <Html center position={[0, 0.72, 0]} distanceFactor={15} zIndexRange={[8, 0]}>
-        <div
-          style={{
-            padding: '2px 8px',
-            borderRadius: 999,
-            background: 'rgba(11, 16, 32, 0.85)',
-            border: '1px solid rgba(212, 175, 55, 0.5)',
-            color: '#fde68a',
-            fontSize: 10,
-            fontWeight: 800,
-            whiteSpace: 'nowrap',
-            pointerEvents: 'none',
-            fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
-          }}
-        >
-          {locale === 'id' ? `Sisa: ${count}` : `Pool: ${count}`}
-        </div>
-      </Html>
     </group>
   );
 }
@@ -781,9 +1479,9 @@ function CenterMedallion3D({
   );
 
   return (
-    <group position={[0, 0.006, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} scale={[1.45, 0.92, 1]}>
-        <ringGeometry args={[2.1, 2.16, 64]} />
+    <group position={[0, 0.006, -0.35]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} scale={[1.38, 0.8, 1]}>
+        <ringGeometry args={[1.9, 1.96, 64]} />
         <meshStandardMaterial
           color="#d4af37"
           transparent
@@ -794,7 +1492,7 @@ function CenterMedallion3D({
       </mesh>
       {isEmpty && medallionTex && (
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[4.4, 1.45]} />
+          <planeGeometry args={[4.1, 1.35]} />
           <meshStandardMaterial map={medallionTex} transparent roughness={0.8} depthWrite={false} />
         </mesh>
       )}
@@ -803,15 +1501,26 @@ function CenterMedallion3D({
 }
 
 /**
- * Interactive 3D Mahogany Tabletop scene for Indonesian Domino Gaple.
+ * 100% Pure First-Person 3D Mahogany Domino Tabletop inside the warm Board Game Café lounge.
+ * Zero `<Html>` bubbles or 2D HTML tile docks.
  */
 export function DominoGapleScene3D({
   view,
   locale,
   isSpectator = false,
+  isMyTurn = false,
+  canDraw = false,
+  canPass = false,
   selectedTileId,
   selectableSides,
+  legalSideMap,
+  shakeTileId = null,
+  recenterKey,
+  onTileClick,
   onPlaySide,
+  onDrawTile,
+  onPass,
+  onClearSelection,
   onWebGLContextLost,
 }: DominoGapleScene3DProps): React.ReactElement {
   const assignedSeats = useMemo(
@@ -820,23 +1529,34 @@ export function DominoGapleScene3D({
   );
 
   const layout = useMemo(() => computeSerpentineChainLayout(view.chain), [view.chain]);
+  const effectiveLegalMap = useMemo(
+    () => legalSideMap ?? new Map<string, DominoSide[]>(),
+    [legalSideMap],
+  );
   const canShowLeft = Boolean(selectedTileId) && selectableSides.includes('left');
   const canShowRight = Boolean(selectedTileId) && selectableSides.includes('right');
+  const showDualButtons = isMyTurn && canShowLeft && canShowRight && view.chain.length > 0;
+  const markerBadgeScale = Math.min(1.4, Math.max(1, 0.92 / Math.max(0.4, layout.scale)));
 
   return (
     <TabletopCanvas
-      cameraPosition={[0, 9.4, 11.4]}
-      cameraFov={42}
-      target={[0, 0.06, -0.15]}
-      backgroundColor="#0a1210"
-      fogNear={22}
-      fogFar={50}
-      minPolarAngle={0.22}
-      maxPolarAngle={Math.PI * 0.43}
-      minDistance={6.8}
-      maxDistance={23}
+      showCafeRoom={true}
+      recenterKey={recenterKey}
+      cameraPosition={[0, 4.9, 6.25]}
+      cameraTarget={[0, 0.35, -0.35]}
+      fov={44}
+      backgroundColor="#120b08"
+      fogNear={15}
+      fogFar={36}
+      minPolarAngle={0.32}
+      maxPolarAngle={1.16}
+      minAzimuthAngle={-0.78}
+      maxAzimuthAngle={0.78}
+      minDistance={4.0}
+      maxDistance={12.5}
       height="100%"
-      minHeight={290}
+      minHeight={420}
+      onPointerMissed={onClearSelection}
       onWebGLContextLost={onWebGLContextLost}
     >
       <TabletopSurface
@@ -853,12 +1573,9 @@ export function DominoGapleScene3D({
       >
         <CenterMedallion3D isEmpty={view.chain.length === 0} locale={locale} />
 
-        {/* Boneyard stack when playing 2p or 3p */}
-        <BoneyardStack3D count={view.boneyardCount} locale={locale} />
-
-        {/* Seated 3D opponent avatars holding fanned ivory domino racks */}
+        {/* Seated 3D opponent avatars with diegetic brass nameplates & standing ivory racks */}
         {assignedSeats.map(({ player, seat }) => {
-          const isTurn = player.playerId === view.currentTurnPlayerId;
+          const isTurn = player.playerId === view.currentTurnPlayerId && view.phase === 'playing';
           const lowAlert = player.handCount > 0 && player.handCount <= 2;
           const teamTag = player.team ? `T${player.team} · ` : '';
 
@@ -881,10 +1598,20 @@ export function DominoGapleScene3D({
                 isActiveTurn={isTurn}
                 isBot={player.isBot}
                 cardCount={0}
-                accentColor={lowAlert ? '#f59e0b' : isTurn ? '#fbbf24' : player.team === 'A' ? '#22d3ee' : player.team === 'B' ? '#fb7185' : undefined}
+                diegetic={true}
+                accentColor={
+                  lowAlert
+                    ? '#f59e0b'
+                    : isTurn
+                      ? '#fbbf24'
+                      : player.team === 'A'
+                        ? '#22d3ee'
+                        : player.team === 'B'
+                          ? '#fb7185'
+                          : undefined
+                }
                 statusPill={player.hasPassed ? 'PASS' : undefined}
                 badge={`${teamTag}${player.handCount}`}
-                nameplateY={2.05}
               />
 
               <OpponentDominoRack3D
@@ -898,8 +1625,8 @@ export function DominoGapleScene3D({
           );
         })}
 
-        {/* Auto-scaled serpentine ivory domino chain */}
-        <group scale={[layout.scale, layout.scale, layout.scale]}>
+        {/* Auto-scaled serpentine curved ivory domino chain */}
+        <group position={[0, 0, -0.35]} scale={[layout.scale, layout.scale, layout.scale]}>
           {layout.items.length > 1 && <ChainConnectorTrack items={layout.items} />}
           {layout.items.map((item) => (
             <DominoTileMesh3D
@@ -909,13 +1636,14 @@ export function DominoGapleScene3D({
             />
           ))}
 
-          {/* Interactive LEFT / RIGHT glowing drop indicators */}
+          {/* Pulsing pure-3D LEFT / RIGHT target pads at open ends of the chain */}
           {canShowLeft && view.chain.length > 0 && (
             <EndDropMarker3D
               position={[layout.leftMarker.x, 0, layout.leftMarker.z]}
               side="left"
               pipValue={view.leftEnd}
               locale={locale}
+              badgeScale={markerBadgeScale}
               onClick={() => onPlaySide('left')}
             />
           )}
@@ -925,6 +1653,7 @@ export function DominoGapleScene3D({
               side="right"
               pipValue={view.rightEnd}
               locale={locale}
+              badgeScale={markerBadgeScale}
               onClick={() => onPlaySide('right')}
             />
           )}
@@ -934,10 +1663,81 @@ export function DominoGapleScene3D({
               side="right"
               pipValue={null}
               locale={locale}
+              badgeScale={markerBadgeScale}
               onClick={() => onPlaySide('right')}
             />
           )}
         </group>
+
+        {/* Left rim: Clickable 3D Boneyard Stack + DiegeticPlaque3D */}
+        {(view.boneyardCount > 0 || canDraw) && (
+          <BoneyardStack3D
+            count={view.boneyardCount}
+            canDraw={!isSpectator && canDraw}
+            locale={locale}
+            onDrawTile={isSpectator ? undefined : onDrawTile}
+          />
+        )}
+
+        {/* Dual-end quick diegetic buttons resting cleanly in front of the player's rack */}
+        {showDualButtons && (
+          <>
+            <DiegeticButton3D
+              position={[-1.35, 0, 1.48]}
+              rotation={[0, 0.12, 0]}
+              width={1.26}
+              depth={0.48}
+              height={0.14}
+              label={locale === 'id' ? '◀ KIRI' : '◀ LEFT'}
+              sublabel={view.leftEnd !== null ? `[${view.leftEnd}]` : undefined}
+              variant="teal"
+              active={true}
+              onClick={() => onPlaySide('left')}
+            />
+            <DiegeticButton3D
+              position={[1.35, 0, 1.48]}
+              rotation={[0, -0.12, 0]}
+              width={1.26}
+              depth={0.48}
+              height={0.14}
+              label={locale === 'id' ? 'KANAN ▶' : 'RIGHT ▶'}
+              sublabel={view.rightEnd !== null ? `[${view.rightEnd}]` : undefined}
+              variant="gold"
+              active={true}
+              onClick={() => onPlaySide('right')}
+            />
+          </>
+        )}
+
+        {/* Right front rim: Physical coral brass PASS button */}
+        {!isSpectator && (
+          <DiegeticButton3D
+            position={[3.28, 0, 2.02]}
+            rotation={[0, -0.26, 0]}
+            width={1.36}
+            depth={0.6}
+            height={0.16}
+            label={locale === 'id' ? 'LEWATI' : 'PASS'}
+            sublabel={canPass ? (locale === 'id' ? 'TAK ADA' : 'NO PLAYS') : undefined}
+            variant="coral"
+            disabled={!canPass}
+            active={canPass}
+            onClick={canPass ? onPass : undefined}
+          />
+        )}
+
+        {/* Standing carved walnut domino rack with player's upright ivory double-six tiles */}
+        {!isSpectator && (
+          <PlayerDominoRack3D
+            hand={view.myHand}
+            isMyTurn={isMyTurn}
+            mustPlayOpeningTileId={view.mustPlayOpeningTileId}
+            selectedTileId={selectedTileId}
+            legalSideMap={effectiveLegalMap}
+            shakeTileId={shakeTileId}
+            onTileClick={(tile) => onTileClick?.(tile)}
+          />
+        )}
       </TabletopSurface>
     </TabletopCanvas>
   );

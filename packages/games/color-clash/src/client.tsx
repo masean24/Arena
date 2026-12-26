@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { AlertTriangle, RotateCcw, RotateCw, ShieldAlert, Trophy } from 'lucide-react';
 import {
   CARD_COLORS,
@@ -170,6 +170,7 @@ export function ColorClashStage({
   const [pendingWildCard, setPendingWildCard] = useState<ClashCard | null>(null);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglAvailable, setWebglAvailable] = useState(true);
+  const [recenterKey, setRecenterKey] = useState(0);
   const victoryPlayedRef = useRef(false);
   const isMyTurn = !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
   const me = view.players.find((p) => p.playerId === view.myPlayerId);
@@ -211,9 +212,75 @@ export function ColorClashStage({
     );
   }, [isMyTurn, view.currentColor, view.myHand, view.pendingDrawCount, view.stackDrawCards, view.topCard]);
 
-  if (view.phase === 'finished' && view.outcome) {
-    return (
-      <div className="av-blitz-stage">
+  const is3DActive = viewMode === '3d' && webglAvailable;
+
+  const handleCardClick = (card: ClashCard) => {
+    if (!playableIds.has(card.id)) return;
+    if (card.kind === 'wild' || card.kind === 'wild4') {
+      sfx.click();
+      setPendingWildCard((prev) => (prev?.id === card.id ? null : card));
+      return;
+    }
+    setPendingWildCard(null);
+    sfx.hit(card.kind !== 'number');
+    onAction({ type: 'PLAY_CARD', cardId: card.id });
+  };
+
+  const handlePickWildColor = (color: CardColor) => {
+    if (!pendingWildCard) return;
+    sfx.hit(true);
+    onAction({
+      type: 'PLAY_CARD',
+      cardId: pendingWildCard.id,
+      chosenColor: color,
+    });
+    setPendingWildCard(null);
+  };
+
+  const handleDrawCard = () => {
+    if (!isMyTurn) return;
+    setPendingWildCard(null);
+    sfx.click();
+    onAction({ type: 'DRAW_CARD' });
+  };
+
+  const handleCallClash = () => {
+    sfx.countdown(true);
+    onAction({ type: 'CALL_CLASH' });
+  };
+
+  const handleCatchClash = (targetPlayerId: string) => {
+    sfx.capture();
+    onAction({ type: 'CATCH_CLASH', targetPlayerId });
+  };
+
+  const turnLabel = isSpectator
+    ? locale === 'en'
+      ? 'Spectating'
+      : 'Menonton'
+    : isMyTurn
+      ? locale === 'en'
+        ? 'Your Turn!'
+        : 'Giliranmu!'
+      : `${view.players.find((p) => p.playerId === view.currentTurnPlayerId)?.nickname ?? ''}...`;
+
+  const showClashButton = !isSpectator && Boolean(me && me.cardCount <= 2 && !me.calledClash);
+
+  const hudStatusParts = [
+    COLOR_LABELS[locale][view.currentColor],
+    view.direction === 1 ? '↻ CW' : '↺ CCW',
+  ];
+  if (view.pendingDrawCount > 0) {
+    hudStatusParts.push(`+${view.pendingDrawCount}`);
+  }
+  if (view.lastEvent) {
+    hudStatusParts.push(view.lastEvent);
+  }
+  const hudStatusText = hudStatusParts.join(' · ');
+
+  const podiumContent =
+    view.phase === 'finished' && view.outcome ? (
+      <>
         <div style={{ textAlign: 'center', padding: '8px 0' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--av-amber)', fontWeight: 700, marginBottom: 6 }}>
             <Trophy size={22} />
@@ -254,38 +321,8 @@ export function ColorClashStage({
             </ArcadeButton>
           )}
         </div>
-      </div>
-    );
-  }
-
-  const handleCardClick = (card: ClashCard) => {
-    if (!playableIds.has(card.id)) return;
-    if (card.kind === 'wild' || card.kind === 'wild4') {
-      sfx.click();
-      setPendingWildCard(card);
-      return;
-    }
-    sfx.hit(card.kind !== 'number');
-    onAction({ type: 'PLAY_CARD', cardId: card.id });
-  };
-
-  const handleDrawCard = () => {
-    if (!isMyTurn) return;
-    sfx.click();
-    onAction({ type: 'DRAW_CARD' });
-  };
-
-  const turnLabel = isSpectator
-    ? locale === 'en'
-      ? 'Spectating'
-      : 'Menonton'
-    : isMyTurn
-      ? locale === 'en'
-        ? 'Your Turn!'
-        : 'Giliranmu!'
-      : `${view.players.find((p) => p.playerId === view.currentTurnPlayerId)?.nickname ?? ''}...`;
-
-  const showClashButton = !isSpectator && Boolean(me && me.cardCount <= 2 && !me.calledClash);
+      </>
+    ) : null;
 
   const statusPills = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -320,7 +357,7 @@ export function ColorClashStage({
   );
 
   const classic2DView = (
-    <>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {/* Opponents Bar */}
       <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
         {view.players
@@ -354,10 +391,7 @@ export function ColorClashStage({
                   <ArcadeButton
                     variant="danger"
                     size="sm"
-                    onClick={() => {
-                      sfx.capture();
-                      onAction({ type: 'CATCH_CLASH', targetPlayerId: opp.playerId });
-                    }}
+                    onClick={() => handleCatchClash(opp.playerId)}
                   >
                     <ShieldAlert size={14} />
                     CATCH!
@@ -441,142 +475,12 @@ export function ColorClashStage({
           </span>
 
           {showClashButton && (
-            <ArcadeButton
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                sfx.countdown(true);
-                onAction({ type: 'CALL_CLASH' });
-              }}
-            >
+            <ArcadeButton variant="danger" size="sm" onClick={handleCallClash}>
               CLASH!
             </ArcadeButton>
           )}
         </div>
       </div>
-    </>
-  );
-
-  const is3DActive = viewMode === '3d' && webglAvailable;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Top toolbar with status pills (in 3D) and 3D/2D toggle */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: is3DActive ? 'space-between' : 'flex-end',
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
-      >
-        {is3DActive && statusPills}
-        <ViewModeToggle3D
-          mode={is3DActive ? '3d' : '2d'}
-          onChange={setViewMode}
-          locale={locale}
-          disabled3d={!webglAvailable}
-        />
-      </div>
-
-      {is3DActive ? (
-        <>
-          {catchablePlayer && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                padding: '8px 12px',
-                borderRadius: 14,
-                background: 'rgba(255, 77, 109, 0.14)',
-                border: '1px solid #FF4D6D',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                <Avatar config={catchablePlayer.avatarConfig} size={30} isBot={catchablePlayer.isBot} />
-                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#ffe4e6' }}>
-                  {catchablePlayer.nickname}{' '}
-                  {locale === 'en' ? 'forgot to call CLASH!' : 'lupa teriak CLASH!'}
-                </span>
-              </div>
-              <ArcadeButton
-                variant="danger"
-                size="sm"
-                onClick={() => {
-                  sfx.capture();
-                  onAction({ type: 'CATCH_CLASH', targetPlayerId: catchablePlayer.playerId });
-                }}
-              >
-                <ShieldAlert size={14} />
-                {locale === 'en' ? 'Catch!' : 'Catch!'}
-              </ArcadeButton>
-            </div>
-          )}
-
-          <div style={{ position: 'relative' }}>
-            <ColorClashScene3D
-              view={view}
-              locale={locale}
-              isSpectator={isSpectator}
-              isMyTurn={isMyTurn}
-              onDraw={handleDrawCard}
-              fallback={classic2DView}
-              onWebGLContextLost={() => {
-                setWebglAvailable(false);
-                setViewMode('2d');
-              }}
-            />
-          </div>
-
-          {/* Slim Turn Banner, Spectator Notice, Last Event & CLASH! Bar */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              padding: '8px 12px',
-              borderRadius: 14,
-              background: 'rgba(13, 59, 62, 0.45)',
-              border: '1px solid var(--av-border)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-              <span
-                className={`av-mini-pill ${isMyTurn ? 'av-mini-pill-amber' : ''}`}
-                style={{ padding: '5px 12px', fontSize: '0.8rem', flexShrink: 0 }}
-              >
-                {turnLabel}
-              </span>
-              {view.lastEvent && (
-                <span style={{ fontSize: '0.82rem', color: 'var(--av-text-muted)' }}>
-                  {view.lastEvent}
-                </span>
-              )}
-            </div>
-
-            {showClashButton && (
-              <ArcadeButton
-                variant="danger"
-                size="sm"
-                onClick={() => {
-                  sfx.countdown(true);
-                  onAction({ type: 'CALL_CLASH' });
-                }}
-              >
-                CLASH!
-              </ArcadeButton>
-            )}
-          </div>
-        </>
-      ) : (
-        classic2DView
-      )}
 
       {/* My Hidden Hand */}
       {!isSpectator && (
@@ -586,14 +490,7 @@ export function ColorClashStage({
               {locale === 'en' ? `Your Hand (${view.myHand.length})` : `Kartumu (${view.myHand.length})`}
             </span>
             {isMyTurn && playableIds.size === 0 && (
-              <ArcadeButton
-                variant="cyan"
-                size="sm"
-                onClick={() => {
-                  sfx.click();
-                  onAction({ type: 'DRAW_CARD' });
-                }}
-              >
+              <ArcadeButton variant="cyan" size="sm" onClick={handleDrawCard}>
                 {view.pendingDrawCount > 0
                   ? `${locale === 'en' ? 'Draw' : 'Ambil'} +${view.pendingDrawCount}`
                   : locale === 'en'
@@ -625,7 +522,7 @@ export function ColorClashStage({
         </div>
       )}
 
-      {/* Wild Color Picker Modal */}
+      {/* Wild Color Picker Modal (2D mode only) */}
       {pendingWildCard && (
         <div className="av-modal-backdrop" role="dialog" aria-modal="true">
           <div className="av-modal" style={{ maxWidth: 340, textAlign: 'center' }}>
@@ -637,15 +534,7 @@ export function ColorClashStage({
                 <button
                   key={col}
                   type="button"
-                  onClick={() => {
-                    sfx.hit(true);
-                    onAction({
-                      type: 'PLAY_CARD',
-                      cardId: pendingWildCard.id,
-                      chosenColor: col,
-                    });
-                    setPendingWildCard(null);
-                  }}
+                  onClick={() => handlePickWildColor(col)}
                   style={{
                     padding: '16px 12px',
                     borderRadius: 14,
@@ -670,6 +559,102 @@ export function ColorClashStage({
           </div>
         </div>
       )}
+    </div>
+  );
+
+  // Finished state in 2D / non-WebGL mode
+  if (view.phase === 'finished' && view.outcome && !is3DActive) {
+    return <div className="av-blitz-stage">{podiumContent}</div>;
+  }
+
+  // Pure First-Person 3D Tabletop mode (default)
+  if (is3DActive) {
+    return (
+      <div style={{ position: 'relative', width: '100%' }}>
+        <ColorClashScene3D
+          view={view}
+          locale={locale}
+          isSpectator={isSpectator}
+          isMyTurn={isMyTurn}
+          playableIds={playableIds}
+          pendingWildCardId={pendingWildCard?.id ?? null}
+          recenterKey={recenterKey}
+          showClashButton={showClashButton}
+          catchablePlayer={catchablePlayer}
+          onDraw={handleDrawCard}
+          onPlayCard={handleCardClick}
+          onPickWildColor={handlePickWildColor}
+          onCancelWild={() => setPendingWildCard(null)}
+          onCallClash={handleCallClash}
+          onCatchClash={handleCatchClash}
+          fallback={view.phase === 'finished' && view.outcome ? <div className="av-blitz-stage">{podiumContent}</div> : classic2DView}
+          onWebGLContextLost={() => {
+            setWebglAvailable(false);
+            setViewMode('2d');
+          }}
+        />
+
+        {view.phase === 'playing' && (
+          <FirstPersonHud
+            turnLabel={turnLabel}
+            timerText={`${turnSec}s`}
+            timerUrgent={turnSec <= 6}
+            statusText={hudStatusText}
+            isSpectator={isSpectator}
+            locale={locale}
+            onRecenter={() => setRecenterKey((k) => k + 1)}
+            onSwitch2D={() => setViewMode('2d')}
+          />
+        )}
+
+        {view.phase === 'finished' && view.outcome && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(14, 9, 6, 0.56)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+              borderRadius: 20,
+            }}
+          >
+            <div
+              className="av-blitz-stage"
+              style={{
+                width: '100%',
+                maxWidth: 460,
+                background: 'rgba(24, 16, 12, 0.92)',
+                border: '1px solid rgba(226, 180, 90, 0.36)',
+                borderRadius: 20,
+                padding: '20px 18px',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              {podiumContent}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Complete 2D Classic View (when toggled via 2D icon or WebGL unavailable)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+        <ViewModeToggle3D
+          mode="2d"
+          onChange={setViewMode}
+          locale={locale}
+          disabled3d={!webglAvailable}
+        />
+      </div>
+      {classic2DView}
     </div>
   );
 }

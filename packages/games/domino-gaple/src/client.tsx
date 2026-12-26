@@ -15,7 +15,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { supportsWebGL, ViewModeToggle3D } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, supportsWebGL, ViewModeToggle3D } from '@arenaverse/tabletop-3d';
 import {
   getMatchingSides,
   handPipSum,
@@ -461,6 +461,7 @@ export function DominoGapleStage({
 }: DominoGapleStageProps): React.ReactElement {
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglAvailable, setWebglAvailable] = useState(true);
+  const [recenterKey, setRecenterKey] = useState(0);
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [shakeTileId, setShakeTileId] = useState<string | null>(null);
   const prevMoveRef = useRef<number>(view.moveCount);
@@ -560,6 +561,18 @@ export function DominoGapleStage({
     onAction({ type: 'PLAY_TILE', tileId: selectedTileId, side });
   };
 
+  const handleDrawTile = () => {
+    if (!canDraw) return;
+    sfx.click();
+    onAction({ type: 'DRAW_TILE' });
+  };
+
+  const handlePass = () => {
+    if (!canPass) return;
+    sfx.click();
+    onAction({ type: 'PASS' });
+  };
+
   const secondsLeft = Math.ceil(view.turnRemainingMs / 1000);
   const timerUrgent = secondsLeft <= 5 && view.phase === 'playing';
   const myPipTotal = useMemo(() => handPipSum(view.myHand), [view.myHand]);
@@ -571,6 +584,309 @@ export function DominoGapleStage({
   const teamStandings = Array.isArray(outcome?.matchSummary?.teamStandings)
     ? (outcome?.matchSummary?.teamStandings as DominoTeamStanding[])
     : null;
+
+  const isPure3D = viewMode === '3d' && webglAvailable;
+
+  const hudTurnLabel =
+    view.phase === 'finished'
+      ? locale === 'id'
+        ? 'Selesai'
+        : 'Finished'
+      : isMyTurn
+        ? locale === 'id'
+          ? 'Giliranmu!'
+          : 'Your turn!'
+        : locale === 'id'
+          ? `Giliran ${activePlayer?.nickname ?? ''}`
+          : `${activePlayer?.nickname ?? ''}'s turn`;
+
+  const hudTimerText = view.phase === 'playing' ? `${secondsLeft}s` : undefined;
+  const openEndsText =
+    view.leftEnd !== null && view.rightEnd !== null
+      ? `◀ ${view.leftEnd} | ${view.rightEnd} ▶`
+      : '';
+  const hudStatusText = [openEndsText, view.lastEvent].filter(Boolean).join(' · ') || undefined;
+
+  const podiumCard =
+    view.phase === 'finished' && outcome ? (
+      <div
+        style={{
+          borderRadius: 20,
+          padding: '18px 16px',
+          background:
+            'linear-gradient(155deg, rgba(15, 23, 42, 0.96) 0%, rgba(18, 51, 44, 0.92) 100%)',
+          border: '1.5px solid rgba(251, 191, 36, 0.5)',
+          boxShadow: '0 16px 36px rgba(0, 0, 0, 0.5)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 14,
+                background: 'rgba(251, 191, 36, 0.2)',
+                border: '1px solid rgba(251, 191, 36, 0.65)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#fbbf24',
+              }}
+            >
+              <Trophy size={22} />
+            </div>
+            <div>
+              <div style={{ fontSize: 17, fontWeight: 900, color: '#fef08a' }}>
+                {view.winReason === 'deadlock'
+                  ? locale === 'id'
+                    ? 'Palang / Deadlock!'
+                    : 'Deadlock / Palang!'
+                  : locale === 'id'
+                    ? 'Habis Kartu!'
+                    : 'Out of Tiles!'}
+              </div>
+              <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>
+                {view.lastEvent}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            {onReplay && (
+              <ArcadeButton variant="primary" size="sm" onClick={onReplay}>
+                {locale === 'id' ? 'Main Lagi' : 'Play Again'}
+              </ArcadeButton>
+            )}
+            {onExit && (
+              <ArcadeButton variant="secondary" size="sm" onClick={onExit}>
+                {exitLabel ?? (locale === 'id' ? 'Keluar' : 'Exit')}
+              </ArcadeButton>
+            )}
+          </div>
+        </div>
+
+        {teamStandings && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 8,
+            }}
+          >
+            {teamStandings.map((t) => (
+              <div
+                key={t.team}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: t.won ? 'rgba(251, 191, 36, 0.16)' : 'rgba(15, 23, 42, 0.72)',
+                  border: t.won ? '1.5px solid #fbbf24' : '1px solid rgba(148,163,184,0.22)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      color: t.team === 'A' ? '#67e8f9' : '#fda4af',
+                      fontWeight: 900,
+                    }}
+                  >
+                    {locale === 'id' ? `Tim ${t.team}` : `Team ${t.team}`} {t.won ? '🏆' : ''}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#cbd5e1' }}>
+                    {t.nicknames.join(' & ')}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontWeight: 900, color: '#f8fafc' }}>{t.totalPips} pip</div>
+                  <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                    {t.totalTiles} {locale === 'id' ? 'batu' : 'tiles'}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {outcome.rankings.map((entry) => {
+            const pips = remainingPipsMap[entry.playerId] ?? 0;
+            const tiles = remainingTilesMap[entry.playerId] ?? 0;
+            return (
+              <div
+                key={entry.playerId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '8px 12px',
+                  borderRadius: 12,
+                  background:
+                    entry.rank === 1 ? 'rgba(251, 191, 36, 0.14)' : 'rgba(15, 23, 42, 0.65)',
+                  border:
+                    entry.rank === 1
+                      ? '1px solid rgba(251,191,36,0.45)'
+                      : '1px solid rgba(148,163,184,0.16)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    style={{
+                      width: 24,
+                      textAlign: 'center',
+                      fontWeight: 900,
+                      color: entry.rank === 1 ? '#fbbf24' : '#94a3b8',
+                    }}
+                  >
+                    {entry.rank === 1 ? <Crown size={15} /> : `#${entry.rank}`}
+                  </span>
+                  <span>{entry.nickname}</span>
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <span style={{ color: '#cbd5e1' }}>
+                    {tiles} {locale === 'id' ? 'batu' : 'tiles'}
+                  </span>
+                  <span style={{ color: pips === 0 ? '#6ee7b7' : '#fca5a5', fontWeight: 900 }}>
+                    {pips} pip
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
+
+  if (isPure3D) {
+    return (
+      <div
+        className="dg-shell"
+        style={{
+          position: 'relative',
+          height: 'clamp(500px, calc(100dvh - 110px), 800px)',
+          minHeight: 420,
+          borderRadius: 20,
+          overflow: 'hidden',
+          gap: 0,
+          background: '#120b08',
+        }}
+      >
+        <style>{DG_STYLES}</style>
+
+        <DominoGapleScene3D
+          view={view}
+          locale={locale}
+          isSpectator={isSpectator}
+          isMyTurn={isMyTurn}
+          canDraw={canDraw}
+          canPass={canPass}
+          selectedTileId={selectedTileId}
+          selectableSides={selectedSides}
+          legalSideMap={legalSideMap}
+          shakeTileId={shakeTileId}
+          recenterKey={recenterKey}
+          onTileClick={handleTileClick}
+          onPlaySide={handlePlaySide}
+          onDrawTile={handleDrawTile}
+          onPass={handlePass}
+          onClearSelection={() => setSelectedTileId(null)}
+          onWebGLContextLost={() => {
+            setWebglAvailable(false);
+            setViewMode('2d');
+          }}
+        />
+
+        <FirstPersonHud
+          turnLabel={hudTurnLabel}
+          timerText={hudTimerText}
+          timerUrgent={timerUrgent}
+          statusText={hudStatusText}
+          isSpectator={isSpectator}
+          locale={locale}
+          onRecenter={() => setRecenterKey((k) => k + 1)}
+          onSwitch2D={() => {
+            sfx.click();
+            setViewMode('2d');
+          }}
+          extraRight={
+            onExit ? (
+              <button
+                type="button"
+                onClick={onExit}
+                title={exitLabel ?? (locale === 'id' ? 'Keluar' : 'Exit')}
+                aria-label={exitLabel ?? (locale === 'id' ? 'Keluar' : 'Exit')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 30,
+                  height: 30,
+                  padding: 0,
+                  borderRadius: 999,
+                  background: 'rgba(18, 12, 9, 0.72)',
+                  backdropFilter: 'blur(10px)',
+                  WebkitBackdropFilter: 'blur(10px)',
+                  border: '1px solid rgba(226, 180, 90, 0.24)',
+                  boxShadow:
+                    '0 6px 18px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 224, 163, 0.08)',
+                  color: '#f3e3c6',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={13} strokeWidth={2.2} />
+              </button>
+            ) : undefined
+          }
+        />
+
+        {podiumCard && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(12, 8, 6, 0.56)',
+              backdropFilter: 'blur(4px)',
+              WebkitBackdropFilter: 'blur(4px)',
+            }}
+          >
+            <div style={{ width: '100%', maxWidth: 520, maxHeight: '100%', overflowY: 'auto' }}>
+              {podiumCard}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="dg-shell">
@@ -765,48 +1081,8 @@ export function DominoGapleStage({
         </div>
       )}
 
-      {/* Tabletop Stage (3D Mahogany default or 2D Classic fallback) */}
+      {/* 2D Classic Domino Tabletop Stage */}
       <div className="dg-frame">
-        {viewMode === '3d' && webglAvailable ? (
-          <div style={{ position: 'relative', height: 360, borderRadius: 19, overflow: 'hidden' }}>
-            <DominoGapleScene3D
-              view={view}
-              locale={locale}
-              isSpectator={isSpectator}
-              selectedTileId={selectedTileId}
-              selectableSides={selectedSides}
-              onPlaySide={handlePlaySide}
-              onWebGLContextLost={() => {
-                setWebglAvailable(false);
-                setViewMode('2d');
-              }}
-            />
-
-            {/* Floating last event toast inside 3D table */}
-            {view.lastEvent && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 10,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  padding: '5px 12px',
-                  borderRadius: 999,
-                  background: 'rgba(11, 16, 32, 0.82)',
-                  border: '1px solid rgba(212, 175, 55, 0.35)',
-                  color: '#f8fafc',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  pointerEvents: 'none',
-                  backdropFilter: 'blur(6px)',
-                }}
-              >
-                {view.lastEvent}
-              </div>
-            )}
-          </div>
-        ) : (
           <div className="dg-felt-2d">
             {/* Opponents / Seats bar in 2D Classic */}
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
@@ -908,7 +1184,6 @@ export function DominoGapleStage({
               </div>
             )}
           </div>
-        )}
       </div>
 
       {/* Tactile Foreground Domino Tile Dock (hidden for spectators) */}
@@ -998,10 +1273,7 @@ export function DominoGapleStage({
                 <ArcadeButton
                   variant="primary"
                   size="sm"
-                  onClick={() => {
-                    sfx.click();
-                    onAction({ type: 'DRAW_TILE' });
-                  }}
+                  onClick={handleDrawTile}
                 >
                   <Hand size={14} />
                   {locale === 'id' ? `Ambil (${view.boneyardCount})` : `Draw (${view.boneyardCount})`}
@@ -1012,10 +1284,7 @@ export function DominoGapleStage({
                 <ArcadeButton
                   variant="secondary"
                   size="sm"
-                  onClick={() => {
-                    sfx.click();
-                    onAction({ type: 'PASS' });
-                  }}
+                  onClick={handlePass}
                 >
                   <SkipForward size={14} />
                   {locale === 'id' ? 'Lewati / Pass' : 'Pass'}
@@ -1125,147 +1394,8 @@ export function DominoGapleStage({
         </div>
       )}
 
-      {/* Finished Podium Overlay */}
-      {view.phase === 'finished' && outcome && (
-        <div
-          style={{
-            borderRadius: 20,
-            padding: '18px 16px',
-            background: 'linear-gradient(155deg, rgba(15, 23, 42, 0.96) 0%, rgba(18, 51, 44, 0.92) 100%)',
-            border: '1.5px solid rgba(251, 191, 36, 0.5)',
-            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.5)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 14,
-                  background: 'rgba(251, 191, 36, 0.2)',
-                  border: '1px solid rgba(251, 191, 36, 0.65)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fbbf24',
-                }}
-              >
-                <Trophy size={22} />
-              </div>
-              <div>
-                <div style={{ fontSize: 17, fontWeight: 900, color: '#fef08a' }}>
-                  {view.winReason === 'deadlock'
-                    ? locale === 'id'
-                      ? 'Palang / Deadlock!'
-                      : 'Deadlock / Palang!'
-                    : locale === 'id'
-                      ? 'Habis Kartu!'
-                      : 'Out of Tiles!'}
-                </div>
-                <div style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 600 }}>
-                  {view.lastEvent}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8 }}>
-              {onReplay && (
-                <ArcadeButton variant="primary" size="sm" onClick={onReplay}>
-                  {locale === 'id' ? 'Main Lagi' : 'Play Again'}
-                </ArcadeButton>
-              )}
-              {onExit && (
-                <ArcadeButton variant="secondary" size="sm" onClick={onExit}>
-                  {exitLabel ?? (locale === 'id' ? 'Keluar' : 'Exit')}
-                </ArcadeButton>
-              )}
-            </div>
-          </div>
-
-          {teamStandings && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-              {teamStandings.map((t) => (
-                <div
-                  key={t.team}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: t.won ? 'rgba(251, 191, 36, 0.16)' : 'rgba(15, 23, 42, 0.72)',
-                    border: t.won ? '1.5px solid #fbbf24' : '1px solid rgba(148,163,184,0.22)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
-                  <div>
-                    <div style={{ color: t.team === 'A' ? '#67e8f9' : '#fda4af', fontWeight: 900 }}>
-                      {locale === 'id' ? `Tim ${t.team}` : `Team ${t.team}`} {t.won ? '🏆' : ''}
-                    </div>
-                    <div style={{ fontSize: 11, color: '#cbd5e1' }}>{t.nicknames.join(' & ')}</div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 900, color: '#f8fafc' }}>{t.totalPips} pip</div>
-                    <div style={{ fontSize: 10, color: '#94a3b8' }}>
-                      {t.totalTiles} {locale === 'id' ? 'batu' : 'tiles'}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {outcome.rankings.map((entry) => {
-              const pips = remainingPipsMap[entry.playerId] ?? 0;
-              const tiles = remainingTilesMap[entry.playerId] ?? 0;
-              return (
-                <div
-                  key={entry.playerId}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '8px 12px',
-                    borderRadius: 12,
-                    background: entry.rank === 1 ? 'rgba(251, 191, 36, 0.14)' : 'rgba(15, 23, 42, 0.65)',
-                    border: entry.rank === 1 ? '1px solid rgba(251,191,36,0.45)' : '1px solid rgba(148,163,184,0.16)',
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      style={{
-                        width: 24,
-                        textAlign: 'center',
-                        fontWeight: 900,
-                        color: entry.rank === 1 ? '#fbbf24' : '#94a3b8',
-                      }}
-                    >
-                      {entry.rank === 1 ? <Crown size={15} /> : `#${entry.rank}`}
-                    </span>
-                    <span>{entry.nickname}</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontVariantNumeric: 'tabular-nums' }}>
-                    <span style={{ color: '#cbd5e1' }}>
-                      {tiles} {locale === 'id' ? 'batu' : 'tiles'}
-                    </span>
-                    <span style={{ color: pips === 0 ? '#6ee7b7' : '#fca5a5', fontWeight: 900 }}>
-                      {pips} pip
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Finished Podium */}
+      {podiumCard}
     </div>
   );
 }
