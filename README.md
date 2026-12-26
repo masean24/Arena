@@ -40,7 +40,18 @@
 - **Spectator Predict & Cheer**: penonton bisa menebak pemenang dan melempar burst cheering (🎉 🔥 👏 🤩) real-time saat match berjalan!
 - **Mode Tim 2v2**: untuk `Color Clash`, `Capsa Banting`, `Trivia Arena`, `Domino Gaple`, dan `Codenames`.
 - **Fitur Inti Sebelumnya**: 18 panduan **Cara Main** bilingual, **BGM synth** opsional (default OFF), **PWA offline-ready** (`/solo/*`), profil hybrid `/profile`, **Vote Next Game**, **Rematch Ready**, **WhatsApp Share**, lonceng undangan `room_invites`, dan **Voice PTT (`V`)**.
-- **Monetisasi**: nonaktif (`monetizationEnabled: false`), skema `cosmetic_items` & `user_inventory` siap diaktifkan kapan saja.
+- **Monetisasi**: `monetizationEnabled: false` (Zero P2W); dukungan sukarela **Saweria Fair Supporter** (`supporterSaweriaEnabled: true`) khusus kosmetik hangat di **Juragan Meja** (`NEXT_PUBLIC_SAWERIA_URL`, `SAWERIA_STREAM_KEY`, `SAWERIA_REDEEM_CODES`).
+
+---
+
+## Game Flagship Utama: **Juragan Meja** (`/juragan-meja`)
+
+Simulator **Board Game Café & Warkop Multi-Cabang** ala Papikos yang terintegrasi langsung dengan 18 game ArenaVerse:
+- **Diorama 2.5D Isometric SVG + 3D Three.js Toggle** (default 2.5D super ringan di HP, 1-klik pindah ke 3D!).
+- **4 Tier Kafe & Ekspansi 4 Distrik Kota**: *Teras Kampus → Alun-Alun Kota → Distrik Perkantoran → Tepi Pantai Wisata* (setiap cabang dimiliki menghasilkan *passive income* harian!).
+- **6 Aset & Investasi Kota**: *Motor Kurir Kopi*, *Genset Senyap Pro* (kebal mati lampu), *Mesin Roastery* (`-25%` restock), *Booth CFD*, *Ruko Gudang* (`-20%` buka rak game), dan *Saham Koperasi Kopi*.
+- **Koleksi Rak 18 Game, Menu Dapur & 3 Peran Karyawan** (*Barista*, *Pelayan*, *Jagoan Meja*) + **18 Drama Lokal kocak** + **Duel Live** langsung memakai engine meja ArenaVerse!
+- **Sosial & Saweria Zero-P2W**: Kunjungi kafe teman via kode `JM-XXXXX` (tinggalkan *Tip* & *Review* 1×/hari), Leaderboard Juragan Top 30, *Wall of Fame*, serta 4 kosmetik eksklusif (**Si Oyeng Kucing Oren**, **Mesin Espresso Emas**, **Gelar Juragan Supporter**, **Wall of Fame Kafe**).
 
 ---
 

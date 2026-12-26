@@ -316,6 +316,34 @@
     "cheerPrompt": "Kirim Sorakan",
     "predictWinChat": "Tebakan tepat: {names}!"
   },
+  "juragan": {
+    "navLabel": "Juragan Meja",
+    "flagshipBadge": "GAME UTAMA",
+    "heroTitle": "Juragan Meja",
+    "heroSubtitle": "Bangun dari warkop 2 meja & papan domino jadi kerajaan kafe board game se-kota! Layani kopi, tangani drama lokal, & duel langsung di meja 3D.",
+    "playNew": "Mulai Kafe Baru",
+    "continueDay": "Lanjutkan Hari ke-{day}",
+    "inCafeShelf": "Di Rak Kafe",
+    "tabCafe": "Kafe",
+    "tabUpgrade": "Upgrade",
+    "tabCity": "Kota & Aset",
+    "tabSocial": "Sosial",
+    "tabSupporter": "Supporter",
+    "closeDay": "Tutup Hari",
+    "nextDay": "Lanjut Hari ke-{day}",
+    "pause": "Jeda",
+    "resume": "Lanjut",
+    "mode25D": "2.5D",
+    "mode3D": "3D",
+    "duelPlay": "Lawan Langsung (3D)",
+    "duelDelegate": "Suruh Jagoan Meja",
+    "duelDecline": "Tolak Sopan",
+    "visitFriend": "Kunjungi Kafe Teman",
+    "sendTip": "Kirim Tip & Review",
+    "saweriaButton": "Traktir Kopi via Saweria",
+    "redeemPlaceholder": "Kode redeem Saweria...",
+    "redeemButton": "Klaim Hadiah"
+  },
   "footer": {
     "note": "Platform multi-game modular — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }

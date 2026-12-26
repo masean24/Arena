@@ -316,6 +316,34 @@
     "cheerPrompt": "Send a Cheer",
     "predictWinChat": "Accurate prediction: {names}!"
   },
+  "juragan": {
+    "navLabel": "Juragan Meja",
+    "flagshipBadge": "FLAGSHIP GAME",
+    "heroTitle": "Juragan Meja",
+    "heroSubtitle": "Grow from a 2-table porch warkop into a city-wide board game café empire! Brew coffee, handle quirky local drama & duel live at 3D tables.",
+    "playNew": "Start New Café",
+    "continueDay": "Continue Day {day}",
+    "inCafeShelf": "In Café Shelf",
+    "tabCafe": "Café",
+    "tabUpgrade": "Upgrade",
+    "tabCity": "City & Assets",
+    "tabSocial": "Social",
+    "tabSupporter": "Supporter",
+    "closeDay": "Close Day",
+    "nextDay": "Start Day {day}",
+    "pause": "Pause",
+    "resume": "Resume",
+    "mode25D": "2.5D",
+    "mode3D": "3D",
+    "duelPlay": "Duel Live (3D)",
+    "duelDelegate": "Send Table Pro",
+    "duelDecline": "Decline Politely",
+    "visitFriend": "Visit Friend's Café",
+    "sendTip": "Send Tip & Review",
+    "saweriaButton": "Buy a Coffee on Saweria",
+    "redeemPlaceholder": "Saweria redeem code...",
+    "redeemButton": "Claim Perks"
+  },
   "footer": {
     "note": "Modular multi-game platform — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }

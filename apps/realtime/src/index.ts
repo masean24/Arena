@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   BRAND,
+  JURAGAN_FRIEND_TIP_AMOUNT,
+  censorProfanity,
   getGameById,
   getMaxPlayersForRoom,
   sanitizeNickname,
@@ -13,6 +15,12 @@ import { LobbyRegistryDO } from './lobby-registry-do';
 import { PartyRoomDO } from './party-room-do';
 
 export { LobbyRegistryDO, PartyRoomDO };
+
+const CAFE_CODE_REGEX = /^JM-[A-Z0-9]{5}$/;
+const CAFE_CODE_EXTRACT_REGEX = /\b(JM-[A-Z0-9]{5})\b/i;
+const CAFE_API_DETAIL_REGEX = /^\/api\/cafe\/([^/]+)$/;
+const CAFE_API_VISIT_REGEX = /^\/api\/cafe\/([^/]+)\/visit$/;
+const textEncoder = new TextEncoder();
 
 const GuestAuthSchema = z.object({
   playerId: z.string().min(4).max(64).optional(),
@@ -36,6 +44,84 @@ const RankedMatchSchema = z.object({
   gameId: z.string().min(2).max(40).default('color-clash'),
   locale: z.enum(['id', 'en']).default('id'),
 });
+
+const CafeSyncSchema = z.object({
+  cafeCode: z
+    .string()
+    .transform((s) => s.trim().toUpperCase())
+    .pipe(z.string().regex(CAFE_CODE_REGEX)),
+  cafeName: z.string().min(1).max(60),
+  day: z.number().finite(),
+  tier: z.number().finite(),
+  activeBranchId: z.enum(['kampus', 'alun-alun', 'scbd', 'pantai']),
+  branchCount: z.number().finite(),
+  assetCount: z.number().finite(),
+  unlockedGamesCount: z.number().finite(),
+  netWorth: z.number().finite(),
+  cash: z.number().finite(),
+  rating: z.number().finite(),
+  duelsWon: z.number().finite(),
+  enabledCosmetics: z.array(z.string()).max(8).optional(),
+});
+
+const CafeVisitSchema = z.object({
+  stars: z.number().finite().default(5),
+  text: z.string().max(240).default('Kafe seru banget!'),
+  tip: z.number().finite().default(JURAGAN_FRIEND_TIP_AMOUNT),
+});
+
+const SupporterRedeemSchema = z.object({
+  code: z.string().min(2).max(64),
+  cafeCode: z
+    .string()
+    .transform((s) => s.trim().toUpperCase())
+    .pipe(z.string().regex(CAFE_CODE_REGEX))
+    .optional(),
+});
+
+const SaweriaWebhookSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  donator_name: z.string().max(120).optional(),
+  donator_email: z.string().max(160).optional().nullable(),
+  amount_raw: z.number().finite().optional(),
+  message: z.string().max(500).optional().nullable(),
+});
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+async function verifySaweriaSignature(
+  rawBody: string,
+  signatureHeader: string,
+  secret: string,
+): Promise<boolean> {
+  const provided = signatureHeader.trim().toLowerCase().replace(/^sha256=/, '');
+  if (!/^[0-9a-f]{64}$/.test(provided)) return false;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, textEncoder.encode(rawBody));
+  const expected = bytesToHex(new Uint8Array(sigBuf));
+  return timingSafeEqual(expected, provided);
+}
 
 function corsHeaders(req: Request, env: Env): Headers {
   const origin = req.headers.get('Origin') ?? '';
@@ -437,6 +523,246 @@ export default {
 
       const stub = getRoomStub(env, code);
       return stub.fetch(new Request(forwardUrl.toString(), { method: 'GET', headers }));
+    }
+
+    // Juragan Meja: Sync player café snapshot (authenticated guest or user)
+    if (req.method === 'POST' && url.pathname === '/api/cafe/sync') {
+      const token = extractBearerToken(req);
+      const identity = token ? await verifyAnyToken(token, env) : null;
+      if (!identity) {
+        return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
+      }
+      let raw: unknown;
+      try {
+        raw = await req.json();
+      } catch {
+        return jsonWithCors(req, env, { error: 'BAD_JSON' }, 400);
+      }
+      const parsed = CafeSyncSchema.safeParse(raw);
+      if (!parsed.success) {
+        return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
+      }
+      const safeCafeName =
+        censorProfanity(parsed.data.cafeName.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, 40) ||
+        'Warkop Arena';
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch('https://internal/cafe/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cafeCode: parsed.data.cafeCode,
+          ownerId: identity.playerId,
+          ownerNickname: sanitizeNickname(identity.nickname, 'Juragan'),
+          cafeName: safeCafeName,
+          day: Math.max(1, Math.min(9999, Math.floor(parsed.data.day))),
+          tier: Math.max(1, Math.min(4, Math.floor(parsed.data.tier))),
+          activeBranchId: parsed.data.activeBranchId,
+          branchCount: Math.max(1, Math.min(4, Math.floor(parsed.data.branchCount))),
+          assetCount: Math.max(0, Math.min(6, Math.floor(parsed.data.assetCount))),
+          unlockedGamesCount: Math.max(0, Math.min(18, Math.floor(parsed.data.unlockedGamesCount))),
+          netWorth: Math.max(0, Math.min(100_000_000_000, Math.floor(parsed.data.netWorth))),
+          cash: Math.max(-100_000_000, Math.min(100_000_000_000, Math.floor(parsed.data.cash))),
+          rating: Math.max(1, Math.min(5, Math.round(parsed.data.rating * 100) / 100)),
+          duelsWon: Math.max(0, Math.min(1_000_000, Math.floor(parsed.data.duelsWon))),
+          enabledCosmetics: parsed.data.enabledCosmetics ?? [],
+        }),
+      });
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Juragan Meja: Public top 30 cafés leaderboard
+    if (req.method === 'GET' && url.pathname === '/api/cafe/leaderboard') {
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch('https://internal/cafe/leaderboard');
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Juragan Meja: Public Saweria Wall of Fame (never exposes donor email)
+    if (req.method === 'GET' && url.pathname === '/api/cafe/wall-of-fame') {
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch('https://internal/cafe/wall-of-fame');
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Juragan Meja: Friend visit & guestbook review (authenticated)
+    if (req.method === 'POST' && CAFE_API_VISIT_REGEX.test(url.pathname)) {
+      const token = extractBearerToken(req);
+      const identity = token ? await verifyAnyToken(token, env) : null;
+      if (!identity) {
+        return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
+      }
+      const code = CAFE_API_VISIT_REGEX.exec(url.pathname)![1].toUpperCase();
+      if (!CAFE_CODE_REGEX.test(code)) {
+        return jsonWithCors(req, env, { error: 'INVALID_CAFE_CODE' }, 400);
+      }
+      let raw: unknown = {};
+      try {
+        raw = await req.json();
+      } catch {
+        return jsonWithCors(req, env, { error: 'BAD_JSON' }, 400);
+      }
+      const parsed = CafeVisitSchema.safeParse(raw);
+      if (!parsed.success) {
+        return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
+      }
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch(`https://internal/cafe/${code}/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          visitorId: identity.playerId,
+          visitorName: sanitizeNickname(identity.nickname, 'Tamu'),
+          stars: Math.max(1, Math.min(5, Math.round(parsed.data.stars))),
+          text: censorProfanity(parsed.data.text.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, 160),
+          tip: Math.max(0, Math.min(JURAGAN_FRIEND_TIP_AMOUNT, Math.floor(parsed.data.tip))),
+        }),
+      });
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Juragan Meja: Public café profile snapshot + latest friend reviews
+    if (req.method === 'GET' && CAFE_API_DETAIL_REGEX.test(url.pathname)) {
+      const code = CAFE_API_DETAIL_REGEX.exec(url.pathname)![1].toUpperCase();
+      if (!CAFE_CODE_REGEX.test(code)) {
+        return jsonWithCors(req, env, { error: 'INVALID_CAFE_CODE' }, 400);
+      }
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch(`https://internal/cafe/${code}`);
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Supporter entitlement status (authenticated)
+    if (req.method === 'GET' && url.pathname === '/api/supporter/status') {
+      const token = extractBearerToken(req);
+      const identity = token ? await verifyAnyToken(token, env) : null;
+      if (!identity) {
+        return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
+      }
+      const q = new URLSearchParams({ playerId: identity.playerId });
+      const rawCafeCode = url.searchParams.get('cafeCode')?.trim().toUpperCase() ?? '';
+      if (rawCafeCode && CAFE_CODE_REGEX.test(rawCafeCode)) {
+        q.set('cafeCode', rawCafeCode);
+      }
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch(`https://internal/supporter/status?${q.toString()}`);
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Supporter voucher / test code redemption (authenticated)
+    if (req.method === 'POST' && url.pathname === '/api/supporter/redeem') {
+      const token = extractBearerToken(req);
+      const identity = token ? await verifyAnyToken(token, env) : null;
+      if (!identity) {
+        return jsonWithCors(req, env, { error: 'UNAUTHORIZED' }, 401);
+      }
+      let raw: unknown;
+      try {
+        raw = await req.json();
+      } catch {
+        return jsonWithCors(req, env, { error: 'BAD_JSON' }, 400);
+      }
+      const parsed = SupporterRedeemSchema.safeParse(raw);
+      if (!parsed.success) {
+        return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
+      }
+
+      const configuredCodes = (env.SAWERIA_REDEEM_CODES ?? '')
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const allowedCodes = new Set(
+        configuredCodes.length > 0
+          ? configuredCodes
+          : env.SAWERIA_STREAM_KEY
+            ? []
+            : ['ARENACAFE2026', 'SAWERIA-TEST'],
+      );
+
+      const submitted = parsed.data.code.trim().toUpperCase();
+      if (!allowedCodes.has(submitted)) {
+        return jsonWithCors(req, env, { error: 'INVALID_CODE' }, 400);
+      }
+
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch('https://internal/supporter/grant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: identity.playerId,
+          cafeCode: parsed.data.cafeCode,
+          donorName: sanitizeNickname(identity.nickname, 'Supporter'),
+          source: 'redeem',
+        }),
+      });
+      const data = await res.json();
+      return jsonWithCors(req, env, data, res.status);
+    }
+
+    // Saweria webhook (HMAC-SHA256 verified when SAWERIA_STREAM_KEY is configured)
+    if (req.method === 'POST' && url.pathname === '/api/webhooks/saweria') {
+      const rawBody = await req.text();
+      if (env.SAWERIA_STREAM_KEY) {
+        const sig =
+          req.headers.get('Saweria-Callback-Signature') ??
+          req.headers.get('x-saweria-signature') ??
+          '';
+        const valid = await verifySaweriaSignature(rawBody, sig, env.SAWERIA_STREAM_KEY);
+        if (!valid) {
+          return jsonWithCors(req, env, { error: 'INVALID_SIGNATURE' }, 401);
+        }
+      }
+      let raw: unknown;
+      try {
+        raw = JSON.parse(rawBody);
+      } catch {
+        return jsonWithCors(req, env, { error: 'BAD_JSON' }, 400);
+      }
+      const parsed = SaweriaWebhookSchema.safeParse(raw);
+      if (!parsed.success) {
+        return jsonWithCors(req, env, { error: 'INVALID_BODY' }, 400);
+      }
+      const donationId = parsed.data.id ?? crypto.randomUUID();
+      const message = censorProfanity(
+        (parsed.data.message ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim(),
+      ).slice(0, 240);
+      const codeMatch = CAFE_CODE_EXTRACT_REGEX.exec(parsed.data.message ?? '');
+      const cafeCode = codeMatch ? codeMatch[1].toUpperCase() : undefined;
+      const donorName =
+        censorProfanity(
+          (parsed.data.donator_name ?? 'Anonim').replace(/[\u0000-\u001f\u007f]/g, '').trim(),
+        ).slice(0, 40) || 'Anonim';
+      const amountRaw = Math.max(0, Math.min(1_000_000_000, Math.floor(parsed.data.amount_raw ?? 0)));
+
+      const lobby = getLobbyStub(env, region);
+      const res = await lobby.fetch('https://internal/supporter/grant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          donationId,
+          donorName,
+          donatorEmail: parsed.data.donator_email ?? null,
+          amountRaw,
+          message,
+          cafeCode,
+          source: 'saweria',
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        return jsonWithCors(req, env, errData, res.status);
+      }
+      return jsonWithCors(req, env, {
+        ok: true,
+        donationId,
+        cafeCode: cafeCode ?? null,
+        granted: Boolean(cafeCode),
+      });
     }
 
     return jsonWithCors(req, env, { error: 'NOT_FOUND' }, 404);

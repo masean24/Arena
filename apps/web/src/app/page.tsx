@@ -7,6 +7,7 @@ import {
   BRAND,
   GAMES_CATALOG,
   evaluateDailyChallengeProgress,
+  formatRupiah,
   getDailyChallenges,
   getGameById,
   type DailyChallengeProgress,
@@ -18,12 +19,15 @@ import {
   ArrowRight,
   Bot,
   CheckCircle2,
+  Coffee,
   Eye,
   Flame,
   HelpCircle,
   Plus,
   RefreshCw,
   Shuffle,
+  Sparkles,
+  Store,
   Trophy,
   Users,
   Zap,
@@ -34,6 +38,7 @@ import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
 import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { LeaderboardPanel } from '@/components/LeaderboardPanel';
 import { FriendsPanel } from '@/components/FriendsPanel';
+import { getQuickCafeSummary, type QuickCafeSummary } from '@/features/juragan-meja/storage';
 import { getLocalMatchHistory } from '@/lib/history-store';
 import { getDailyStreak } from '@/lib/progression-store';
 import { useSession } from '@/lib/session';
@@ -63,12 +68,14 @@ export default function HomePage() {
   // Daily Challenge & Streak Strip state (client-only for SSR safety)
   const [dailyItems, setDailyItems] = useState<DailyChallengeProgress[]>([]);
   const [streakDays, setStreakDays] = useState(0);
+  const [cafeSummary, setCafeSummary] = useState<QuickCafeSummary | null>(null);
 
   useEffect(() => {
     const records = getLocalMatchHistory();
     const dateKey = new Date().toISOString().slice(0, 10);
     setDailyItems(evaluateDailyChallengeProgress(getDailyChallenges(dateKey), records, dateKey));
     setStreakDays(getDailyStreak().days);
+    setCafeSummary(getQuickCafeSummary());
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -230,6 +237,82 @@ export default function HomePage() {
       <main className="av-container" style={{ flex: 1 }}>
         {tab === 'lobby' && (
           <>
+            <section className="av-flagship-section" aria-label="Juragan Meja">
+              <motion.div
+                className="av-flagship-card"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className="av-flagship-media">
+                  <img
+                    src="/art/juragan-meja.png"
+                    alt="Juragan Meja — Board Game Café & Warkop Simulator"
+                    loading="eager"
+                  />
+                  <span className="av-flagship-media-badge">
+                    <Sparkles size={12} />
+                    {t('juragan.flagshipBadge')}
+                  </span>
+                </div>
+
+                <div className="av-flagship-copy">
+                  <div className="av-flagship-eyebrow">
+                    <span className="av-flagship-pill">
+                      <Coffee size={13} />
+                      {locale === 'id' ? '2.5D Isometric + Meja 3D' : '2.5D Isometric + 3D Tables'}
+                    </span>
+                    <span className="av-flagship-stat">
+                      <Store size={13} />
+                      {locale === 'id' ? '4 Distrik · 6 Aset · Saweria Fair' : '4 Districts · 6 Assets · Fair Perks'}
+                    </span>
+                  </div>
+
+                  <h1 className="av-flagship-title">{t('juragan.heroTitle')}</h1>
+                  <p className="av-flagship-sub">{t('juragan.heroSubtitle')}</p>
+
+                  {cafeSummary?.exists && (
+                    <div className="av-flagship-stats">
+                      <span className="av-flagship-stat tabular">
+                        {locale === 'id' ? `Hari ke-${cafeSummary.day}` : `Day ${cafeSummary.day}`}
+                      </span>
+                      <span className="av-flagship-stat tabular">
+                        {locale === 'id'
+                          ? `${cafeSummary.branchCount} Cabang`
+                          : `${cafeSummary.branchCount} Branches`}
+                      </span>
+                      <span className="av-flagship-stat tabular" style={{ color: '#F3D999' }}>
+                        {formatRupiah(cafeSummary.cash)}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="av-flagship-actions">
+                    <ArcadeButton
+                      id="hero-juragan-play-btn"
+                      variant="primary"
+                      size="lg"
+                      onClick={() => {
+                        sfx.join();
+                        router.push('/juragan-meja');
+                      }}
+                    >
+                      <Coffee size={18} strokeWidth={2.5} />
+                      {cafeSummary?.exists
+                        ? t('juragan.continueDay', { day: cafeSummary.day })
+                        : t('juragan.playNew')}
+                      <ArrowRight size={17} />
+                    </ArcadeButton>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--av-text-muted)' }}>
+                      {locale === 'id'
+                        ? 'Gratis · Auto-save · Duel live 18 game'
+                        : 'Free · Auto-save · Live duels across 18 games'}
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
+            </section>
+
             <section className="av-hero av-hero-cafe">
               <motion.div
                 className="av-hero-panel av-hero-cafe-panel"
@@ -399,6 +482,9 @@ export default function HomePage() {
                   const tags: string[] = [];
                   if (game.rankedEnabled) tags.push(t('catalog.rankedTag'));
                   if (game.maxPlayers < BRAND.maxPartySize) tags.push(t('catalog.spectateRotate'));
+                  if (cafeSummary?.unlockedGameIds.includes(game.id)) {
+                    tags.push(t('juragan.inCafeShelf'));
+                  }
 
                   return (
                     <GameCoverCard

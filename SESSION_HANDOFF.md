@@ -100,3 +100,21 @@ TEST_SUPABASE_JWT_SECRET=dev-local-supabase-jwt-secret node scripts/verify-realt
 - Avoid `turbo` in dev containers (`Exec format error`); use `pnpm -r typecheck` (`pnpm typecheck`).
 - `next/font/google` is intentionally omitted in favor of `<link>` tags in `layout.tsx` so offline builds work.
 - Deploy via **[DEPLOY.md](./DEPLOY.md)** (Vercel Root Directory = **`apps/web`**).
+
+---
+
+## 6. v4 Warm Café + Pure First-Person 3D & v5 Flagship: Juragan Meja
+
+- **v4 Warm Board Game Café Theme (`apps/web`, `packages/ui`, `packages/tabletop-3d`):** Espresso (`#120D0A`), antique brass (`#E2B45A`), emerald felt (`#1EA876`), `Fraunces` editorial display font, **all 18 cover art PNGs untouched**.
+- **Pure First-Person 3D Tabletop (8 games):** `CafeLoungeRoom3D`, `DiegeticPlaque3D`, `DiegeticButton3D`, `FirstPersonHud`, zero `<Html>` face bubbles, zero 2D docks in default `'3d'` mode (`shadow-mapSize 1024×1024`, `dpr [1, 1.5]`, 2 fill `pointLight`s).
+- **Flagship Game — Juragan Meja (`/juragan-meja`):**
+  - **Config:** `packages/config/src/juragan-meja.ts` (4 Cafe Tiers, 4 City Districts, 6 City Assets, 18 Shelf Games, 8 Menu items, 3 Staff roles, 10 NPC archetypes, 18 bilingual Drama events, 4 Fair Zero-P2W Saweria cosmetics).
+  - **Engine & Storage:** `apps/web/src/features/juragan-meja/{engine,storage,engine.test}.ts` (**19 deterministic unit tests**; `localStorage` auto-save + optional Supabase cloud sync via `0003_juragan_meja_and_supporter.sql`).
+  - **Dioramas & Live Duels:** `CafeDiorama25D.tsx` (60 FPS isometric SVG, default), `CafeDiorama3D.tsx` (toggleable Three.js diorama w/ 2D fallback), `LiveDuelModal.tsx` (mounts real playable ArenaVerse engines for live NPC duels).
+  - **Backend & Saweria (Zero-P2W):** `apps/realtime/src/{env,lobby-registry-do,index}.ts` adding `/api/cafe/sync`, `/api/cafe/leaderboard`, `/api/cafe/wall-of-fame`, `/api/cafe/:code`, `/api/cafe/:code/visit` (1 tip+review/visitor/day), `/api/supporter/status`, `/api/supporter/redeem`, and `/api/webhooks/saweria` (WebCrypto HMAC-SHA256 verification).
+  - **Env Vars (optional until Saweria goes live):**
+    - `apps/web`: `NEXT_PUBLIC_SAWERIA_URL` (link to creator's Saweria page)
+    - `apps/realtime`: `SAWERIA_STREAM_KEY` (webhook HMAC secret), `SAWERIA_REDEEM_CODES` (comma-separated voucher codes; local dev fallback `ARENACAFE2026` / `SAWERIA-TEST` ONLY when `SAWERIA_STREAM_KEY` is unset).
+  - **Feature Flag:** `BRAND.featureFlags.monetizationEnabled = false`, `BRAND.featureFlags.supporterSaweriaEnabled = true`.
+- **Phase 2 Expansion Roadmap (Papikos-Style Empire):** Franchise Wars antar kota, Supply Chain & Central Kitchen antar cabang, Custom Floorplan Editor drag-and-drop, Festival Board Game Kota mingguan, dan Co-op Shift 2–4p bareng teman di 1 cabang!
+

@@ -486,6 +486,87 @@ async function run() {
     console.log('   SKIP: Set TEST_SUPABASE_JWT_SECRET to run full Supabase JWT Ranked WS checks');
   }
 
+  console.log('14) Testing Juragan Meja social APIs & Saweria webhook/redeem...');
+  const cafeAlpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randCode = `JM-${Array.from({ length: 5 }, () => cafeAlpha[crypto.randomInt(cafeAlpha.length)]).join('')}`;
+  const syncRes = await postJson(
+    '/api/cafe/sync',
+    {
+      cafeCode: randCode,
+      cafeName: 'Kopi Alice goblok',
+      day: 4,
+      tier: 2,
+      activeBranchId: 'kampus',
+      branchCount: 1,
+      assetCount: 2,
+      unlockedGamesCount: 5,
+      netWorth: 450000,
+      cash: 120000,
+      rating: 4.5,
+      duelsWon: 3,
+      enabledCosmetics: ['kucing-oren'],
+      isSupporter: true,
+    },
+    gA.token,
+  );
+  assert(syncRes.status === 200 && syncRes.data.ok === true, `Bad cafe sync: ${JSON.stringify(syncRes)}`);
+  assert(syncRes.data.cafe.isSupporter === false, 'Player must NOT spoof supporter status on sync');
+  assert(syncRes.data.cafe.cafeName === 'Kopi Alice ******', `Expected censored cafeName, got ${syncRes.data.cafe.cafeName}`);
+
+  const cafeLb = await (await fetch(`${BASE}/api/cafe/leaderboard`)).json();
+  assert(Array.isArray(cafeLb.cafes) && cafeLb.cafes.some((c) => c.cafeCode === randCode), 'Synced cafe missing from leaderboard');
+
+  const cafeDetail = await (await fetch(`${BASE}/api/cafe/${randCode}`)).json();
+  assert(cafeDetail.cafe && cafeDetail.cafe.cafeCode === randCode, `Bad cafe detail: ${JSON.stringify(cafeDetail)}`);
+
+  const visitRes = await postJson(
+    `/api/cafe/${randCode}/visit`,
+    { stars: 5, text: 'Mantap banget jangan shit ya!', tip: 999999 },
+    gB.token,
+  );
+  assert(visitRes.status === 200 && visitRes.data.ok === true, `Bad visit: ${JSON.stringify(visitRes)}`);
+  assert(visitRes.data.review.text === 'Mantap banget jangan **** ya!', `Visit text not censored: ${visitRes.data.review.text}`);
+  assert(visitRes.data.review.tip === 15000, `Visit tip not clamped to 15000: ${visitRes.data.review.tip}`);
+
+  const dupVisitRes = await postJson(
+    `/api/cafe/${randCode}/visit`,
+    { stars: 4, text: 'Coba lagi', tip: 5000 },
+    gB.token,
+  );
+  assert(dupVisitRes.status === 409 && dupVisitRes.data.error === 'ALREADY_VISITED_TODAY', `Expected 409 ALREADY_VISITED_TODAY, got ${JSON.stringify(dupVisitRes)}`);
+
+  const selfVisitRes = await postJson(
+    `/api/cafe/${randCode}/visit`,
+    { stars: 5, text: 'Self review', tip: 5000 },
+    gA.token,
+  );
+  assert(selfVisitRes.status === 400 && selfVisitRes.data.error === 'SELF_VISIT', `Expected 400 SELF_VISIT, got ${JSON.stringify(selfVisitRes)}`);
+
+  const donationId = `saweria-test-${Date.now()}`;
+  const webhookRes = await postJson('/api/webhooks/saweria', {
+    id: donationId,
+    donator_name: 'Sultan Kopi',
+    donator_email: 'secret@example.com',
+    amount_raw: 50000,
+    message: `Semangat kafe ${randCode}!`,
+  });
+  assert(webhookRes.status === 200 && webhookRes.data.ok === true, `Bad Saweria webhook: ${JSON.stringify(webhookRes)}`);
+
+  const wofData = await (await fetch(`${BASE}/api/cafe/wall-of-fame`)).json();
+  const wofMatch = (wofData.donations || []).find((d) => d.id === donationId);
+  assert(Boolean(wofMatch) && wofMatch.donatorName === 'Sultan Kopi', 'Donation missing from Wall of Fame');
+  assert(!('donator_email' in wofMatch) && !('donatorEmail' in wofMatch), 'LEAKED donator_email in Wall of Fame!');
+
+  const aliceSupporterRes = await fetch(`${BASE}/api/supporter/status?cafeCode=${randCode}`, {
+    headers: { Authorization: `Bearer ${gA.token}` },
+  });
+  const aliceSupporter = await aliceSupporterRes.json();
+  assert(aliceSupporter.isSupporter === true && aliceSupporter.unlockedCosmetics.length === 4, `Expected Alice supporter unlocked, got ${JSON.stringify(aliceSupporter)}`);
+
+  const redeemRes = await postJson('/api/supporter/redeem', { code: 'ARENACAFE2026' }, gB.token);
+  assert(redeemRes.status === 200 && redeemRes.data.isSupporter === true && redeemRes.data.unlockedCosmetics.length === 4, `Bad supporter redeem: ${JSON.stringify(redeemRes)}`);
+  console.log('   OK: Cafe sync, leaderboard, friend visit guards, profanity censoring, Saweria webhook/Wall of Fame & redeem verified');
+
   console.log('\nALL REALTIME INTEGRATION CHECKS PASSED!');
 }
 

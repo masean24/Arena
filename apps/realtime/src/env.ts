@@ -7,6 +7,8 @@ export interface Env {
   SUPABASE_URL?: string;
   SUPABASE_JWT_SECRET?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SAWERIA_STREAM_KEY?: string;
+  SAWERIA_REDEEM_CODES?: string;
 }
 
 export interface VerifiedIdentity {

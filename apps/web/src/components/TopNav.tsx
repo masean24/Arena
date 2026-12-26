@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { BRAND } from '@arenaverse/config';
 import { Avatar, bgm, sfx } from '@arenaverse/ui';
-import { Gamepad2, Music, Music2, Volume2, VolumeX } from 'lucide-react';
+import { Coffee, Gamepad2, Music, Music2, Volume2, VolumeX } from 'lucide-react';
 import { InviteBell } from './InviteBell';
 import { useSession } from '@/lib/session';
 
@@ -59,6 +59,15 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
             >
               {t('nav.lobby')}
             </button>
+            <a
+              id="nav-tab-juragan"
+              href="/juragan-meja"
+              className="av-nav-tab av-nav-tab-flagship"
+              onClick={() => sfx.click()}
+            >
+              <Coffee size={13} />
+              {t('juragan.navLabel')}
+            </a>
             <button
               id="nav-tab-public"
               type="button"

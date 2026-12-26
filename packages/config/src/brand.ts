@@ -13,6 +13,7 @@ export interface BrandConfig {
   roomCodeLength: number;
   featureFlags: {
     monetizationEnabled: boolean;
+    supporterSaweriaEnabled: boolean;
     rankedEnabled: boolean;
     voiceChatEnabled: boolean;
   };
@@ -36,6 +37,7 @@ export const BRAND: BrandConfig = {
   roomCodeLength: 6,
   featureFlags: {
     monetizationEnabled: false,
+    supporterSaweriaEnabled: true,
     rankedEnabled: true,
     voiceChatEnabled: true,
   },
