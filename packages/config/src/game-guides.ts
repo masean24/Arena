@@ -375,6 +375,196 @@ export const GAME_GUIDES: Record<string, GameGuide> = {
       en: 'Guard your goal crease between shots and fire sharp angled bank shots to beat blockers.',
     },
   },
+  'domino-gaple': {
+    objective: {
+      id: 'Habiskan seluruh kartu domino di tanganmu lebih dulu, atau miliki total titik (pips) paling sedikit jika permainan buntu.',
+      en: 'Play all your domino tiles before anyone else, or hold the lowest pip total if the board locks.',
+    },
+    controlsDesktop: {
+      id: 'Klik ubin domino yang menyala di tanganmu, lalu pilih sisi kiri atau kanan rantai papan untuk menaruhnya.',
+      en: 'Click a playable domino tile in your hand, then choose the left or right chain end to place it.',
+    },
+    controlsMobile: {
+      id: 'Ketuk kartu domino yang valid lalu ketuk tombol Kiri/Kanan pada ujung rantai.',
+      en: 'Tap a valid tile and tap the Left or Right end button to connect it.',
+    },
+    rules: {
+      id: [
+        'Pemain dengan balak tertinggi (atau kartu pembuka) memulai rantai di tengah meja.',
+        'Sambungkan ubin yang memiliki angka titik cocok dengan salah satu ujung terbuka.',
+        'Jika tidak ada kartu yang cocok, pemain wajib melewati giliran (Lewat/Pass).',
+        'Saat permainan buntu (gaple mati), pemenang adalah pemain dengan jumlah total titik terkecil.',
+      ],
+      en: [
+        'The opening double tile (or highest starting tile) begins the chain in the center.',
+        'Match one side of your domino tile to either open end of the board.',
+        'If you have no matching tile, you must pass your turn.',
+        'If the board blocks completely, the player with the lowest remaining pip sum wins.',
+      ],
+    },
+    tip: {
+      id: 'Simpan variasi angka seluas mungkin di tangan dan buang ubin bernilai titik tinggi lebih awal untuk mengamankan tiebreak.',
+      en: 'Keep diverse numbers in hand and shed heavy high-pip tiles early in case the game ends in a lock.',
+    },
+  },
+  'werewolf-mini': {
+    objective: {
+      id: 'Warga Desa harus menemukan & mem-vote semua Werewolf; Werewolf harus menyamai jumlah warga sebelum tertangkap.',
+      en: 'Villagers must identify and vote out every Werewolf; Werewolves win by outnumbering or equaling the village.',
+    },
+    controlsDesktop: {
+      id: 'Klik kartu pemain target untuk beraksi di fase Malam (Werewolf/Seer/Doctor) atau voting di fase Siang.',
+      en: 'Click a player card to use your Night role ability or cast your Daytime vote.',
+    },
+    controlsMobile: {
+      id: 'Ketuk kartu pemain target lalu ketuk tombol Konfirmasi untuk mengunci pilihanmu.',
+      en: 'Tap a player card and confirm your Night action or Day vote.',
+    },
+    rules: {
+      id: [
+        'Peran rahasia terbagi menjadi Villager, Werewolf, Seer (penerawang), dan Doctor (pelindung).',
+        'Fase Malam: Werewolf memilih mangsa, Seer memeriksa 1 peran pemain, dan Doctor melindungi 1 pemain.',
+        'Fase Siang: semua pemain yang masih hidup berdiskusi lalu melakukan voting eliminasi.',
+        'Pemain yang tereliminasi tidak dapat beraksi lagi namun tetap bisa menyaksikan jalannya permainan.',
+      ],
+      en: [
+        'Secret roles include Villager, Werewolf, Seer (investigates roles), and Doctor (protects a target).',
+        'During Night, Werewolves pick a victim, Seer checks one player, and Doctor guards someone.',
+        'During Day, surviving players discuss clues and vote to eliminate a suspect.',
+        'Eliminated players spectate until either the village or the pack wins.',
+      ],
+    },
+    tip: {
+      id: 'Doctor sebaiknya melindungi pemain yang dicurigai sebagai Seer, dan perhatikan siapa yang terlalu cepat menuduh tanpa bukti.',
+      en: 'Protect confirmed allies as Doctor and watch closely for players rushing unbacked accusations.',
+    },
+  },
+  'sambung-kata': {
+    objective: {
+      id: 'Bertahan paling lama dengan menyambung kata baru yang diawali huruf terakhir (atau suku kata) dari kata sebelumnya.',
+      en: 'Survive longest by chaining a valid word starting with the last letter (or syllable) of the previous word.',
+    },
+    controlsDesktop: {
+      id: 'Ketik kata valid di kolom input lalu tekan Enter sebelum timer bom habis.',
+      en: 'Type a valid word in the input box and press Enter before the turn timer runs out.',
+    },
+    controlsMobile: {
+      id: 'Ketuk kolom jawaban, ketik kata menggunakan keyboard, lalu ketuk Kirim.',
+      en: 'Tap the input box, type your word, and tap Send before time expires.',
+    },
+    rules: {
+      id: [
+        'Setiap kata wajib valid sesuai kamus bahasa room (ID/EN) dan belum pernah dipakai di match ini.',
+        'Awal kata harus sesuai dengan huruf terakhir dari kata pemain sebelumnya.',
+        'Jika timer habis sebelum mengirim kata valid, pemain kehilangan 1 nyawa (atau langsung tereliminasi).',
+      ],
+      en: [
+        'Every word must exist in the room language dictionary (ID/EN) and cannot be repeated.',
+        'Your word must begin with the final letter shown from the previous player’s word.',
+        'Running out of time costs a life until only one survivor remains.',
+      ],
+    },
+    tip: {
+      id: 'Akhiri katamu dengan huruf yang lebih langka agar lawan kesulitan mencari sambungan kata di bawah tekanan waktu.',
+      en: 'Try ending your words on trickier letters to put maximum clock pressure on the next player.',
+    },
+  },
+  codenames: {
+    objective: {
+      id: 'Temukan seluruh kartu agen milik timmu lebih dulu lewat petunjuk 1 kata dari Spymaster tanpa menyentuh Assassin!',
+      en: 'Uncover all of your team’s agent cards using your Spymaster’s one-word clues while avoiding the Assassin!',
+    },
+    controlsDesktop: {
+      id: 'Spymaster: ketik 1 kata petunjuk + angka lalu Enter. Operatif: klik kartu di grid 5×5 untuk menebak (atau Lewati).',
+      en: 'Spymaster: type a 1-word clue + count and press Enter. Operatives: click 5×5 cards to guess (or End Turn).',
+    },
+    controlsMobile: {
+      id: 'Spymaster: isi petunjuk & angka lalu ketuk Kirim. Operatif: ketuk kartu agen yang ingin dibuka.',
+      en: 'Spymaster: enter clue and count then tap Send. Operatives: tap cards directly to reveal them.',
+    },
+    rules: {
+      id: [
+        'Dua tim (Merah & Biru) bersaing menemukan seluruh agen mereka di grid 5×5.',
+        'Spymaster memberi petunjuk 1 kata beserta jumlah kartu yang terkait tanpa menyebut kata di papan.',
+        'Membuka kartu netral atau kartu lawan mengakhiri giliran timmu seketika.',
+        'Menyentuh kartu Assassin membuat timmu langsung kalah seketika!',
+      ],
+      en: [
+        'Red and Blue teams race to reveal all their secret agents on the 5×5 word grid.',
+        'Spymasters give a single-word clue plus a number indicating how many cards connect to it.',
+        'Picking a neutral bystander or opposing agent ends your team’s turn immediately.',
+        'Touching the Assassin card causes an instant loss for your team.',
+      ],
+    },
+    tip: {
+      id: 'Saat ragu antara dua kata berisiko, berhenti menebak lebih aman daripada memberi giliran atau terkena Assassin.',
+      en: 'When unsure about an extra guess, end your turn safely rather than risking an opponent card or the Assassin.',
+    },
+  },
+  congklak: {
+    objective: {
+      id: 'Kumpulkan biji terbanyak di lumbung (rumah besar) milikmu hingga seluruh lubang kecil di papan kosong.',
+      en: 'Collect the most seeds in your storehouse before all small pits on the board run dry.',
+    },
+    controlsDesktop: {
+      id: 'Klik salah satu lubang kecil berisi biji di sisimu untuk menyebar biji searah putaran papan.',
+      en: 'Click any non-empty small pit on your side to sow its seeds around the board.',
+    },
+    controlsMobile: {
+      id: 'Ketuk langsung lubang kecil di barismu yang ingin dimainkan.',
+      en: 'Tap any active pit on your row to distribute its seeds.',
+    },
+    rules: {
+      id: [
+        'Biji disebar satu per satu ke lubang berikutnya melewati lumbung sendiri (lumbung lawan dilewati).',
+        'Jika biji terakhir jatuh di lumbung sendiri, kamu mendapat giliran tambahan.',
+        'Jika biji terakhir jatuh di lubang berisi di papan, pemain mengambil semua biji di lubang itu dan lanjut menyebar (estafet).',
+        'Jika biji terakhir jatuh di lubang kosong di sisimu (tembak), kamu menangkap biji dari lubang seberang milik lawan.',
+      ],
+      en: [
+        'Seeds are sown one by one into subsequent pits including your own store, skipping your opponent’s store.',
+        'Landing your last seed in your own store grants another turn immediately.',
+        'Landing in an occupied small pit continues the relay by picking up and sowing those seeds.',
+        'Landing in an empty pit on your side captures all seeds from the opposite opponent pit.',
+      ],
+    },
+    tip: {
+      id: 'Hitung jumlah biji di lubang dekat lumbung agar sering mendarat pas di lumbung dan raih giliran beruntun.',
+      en: 'Count pits near your store to chain free extra turns before setting up opposite-pit captures.',
+    },
+  },
+  'karambol-3d': {
+    objective: {
+      id: 'Masukkan seluruh bidak warna timmu serta Ratu (Queen merah) ke sudut kantong meja sebelum lawan!',
+      en: 'Pocket all of your assigned carrom men plus the red Queen before your opponent clears theirs!',
+    },
+    controlsDesktop: {
+      id: 'Geser posisi striker di garis awal, klik-tahan tarik berlawanan arah bidik untuk mengatur tenaga, lalu lepas untuk menembak.',
+      en: 'Slide your striker along the baseline, pull back to aim and charge power, then release to flick.',
+    },
+    controlsMobile: {
+      id: 'Geser slider posisi striker, tarik jari ke belakang pada meja 3D untuk membidik, lalu lepas untuk menembak.',
+      en: 'Use the baseline slider to position your striker, drag back to aim, and release to shoot.',
+    },
+    rules: {
+      id: [
+        'Striker harus selalu dimulai dari garis baseline di sisi mejamu setiap giliran.',
+        'Memasukkan bidak milikmu sendiri memberi bonus tembakan tambahan di giliran yang sama.',
+        'Ratu (Queen) harus ditutup (cover) dengan memasukkan 1 bidak milikmu pada tembakan berikutnya agar poinnya sah.',
+        'Jika striker ikut masuk kantong (foul), kamu terkena penalti pengembalian 1 bidak dan giliran berpindah.',
+      ],
+      en: [
+        'Every shot launches your striker from your side’s baseline.',
+        'Pocketing one of your own pieces grants an extra turn immediately.',
+        'The red Queen must be covered by pocketing one of your own pieces right afterward.',
+        'Pocketing your striker is a foul that returns a penalty piece and ends your turn.',
+      ],
+    },
+    tip: {
+      id: 'Manfaatkan pantulan tepi kayu halus untuk membidik kantong sudut yang terhalang langsung oleh bidak lawan.',
+      en: 'Use soft cushion rebound shots off the wooden frame to reach blocked corner pockets cleanly.',
+    },
+  },
 };
 
 export function getGameGuide(gameId: string): GameGuide | undefined {

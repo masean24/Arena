@@ -11,13 +11,15 @@ import {
   type PlayerSlot,
 } from '@arenaverse/game-sdk';
 import { ArcadeButton } from '@arenaverse/ui';
-import { ArrowLeft, Bot, HelpCircle, Play, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Bot, HelpCircle, Play, RotateCcw, Share2 } from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
 import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { GameStageRenderer } from '@/components/GameStageRenderer';
 import { getClientGameDefinition } from '@/lib/client-game-registry';
 import { recordLocalMatch } from '@/lib/history-store';
+import { recordDailyActivity } from '@/lib/progression-store';
+import { shareOrDownloadMatchCard } from '@/lib/share-card';
 import { useSession } from '@/lib/session';
 
 const BOT_NAMES = ['Budi Bot', 'Sari AI', 'Raka CPU', 'Tika Bot', 'Dimas AI'];
@@ -39,9 +41,11 @@ export default function UniversalSoloPage({
 }) {
   const { gameId } = use(params);
   const router = useRouter();
-  const { playerId, nickname, avatarSerialized, locale, t } = useSession();
+  const { playerId, nickname, avatarSerialized, equippedTitle, locale, t } = useSession();
   const [profileOpen, setProfileOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   const catalog = getGameById(gameId);
   const def = getClientGameDefinition(gameId);
@@ -66,6 +70,11 @@ export default function UniversalSoloPage({
   const seedRef = useRef<number>(1);
   const lastTickRef = useRef<number>(0);
 
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2600);
+  };
+
   const maybeRecordOutcome = (nextView: { phase?: string; outcome?: GameOutcome | null }) => {
     if (nextView.phase !== 'finished' || !nextView.outcome || recordedRef.current) return;
     const meRank = nextView.outcome.rankings.find((r) => r.playerId === matchPlayerIdRef.current);
@@ -81,6 +90,36 @@ export default function UniversalSoloPage({
       won: meRank.rank === 1,
       playedAt: new Date().toISOString(),
     });
+    recordDailyActivity();
+  };
+
+  const handleShareScorecard = async () => {
+    if (!view?.outcome || sharing) return;
+    setSharing(true);
+    try {
+      const rankings = view.outcome.rankings ?? [];
+      const me = rankings.find((r) => r.playerId === matchPlayerIdRef.current) ?? rankings[0];
+      const result = await shareOrDownloadMatchCard({
+        gameTitle: catalog?.title[locale] ?? gameId,
+        modeLabel: t('profilePage.modeSolo'),
+        playerName: nickname,
+        playerTitle: equippedTitle || undefined,
+        rank: me?.rank ?? 1,
+        score: me?.score ?? 0,
+        totalPlayers: Math.max(1, rankings.length),
+        podium: rankings.slice(0, 4).map((r) => ({
+          rank: r.rank,
+          nickname: r.nickname,
+          score: r.score,
+        })),
+        locale,
+      });
+      if (result === 'shared' || result === 'downloaded') {
+        showToast(t('v3.shareCopied'));
+      }
+    } finally {
+      setSharing(false);
+    }
   };
 
   const startGame = () => {
@@ -195,6 +234,18 @@ export default function UniversalSoloPage({
               <HelpCircle size={14} />
               {t('guide.button')}
             </ArcadeButton>
+            {view?.phase === 'finished' && view?.outcome && (
+              <ArcadeButton
+                id="solo-share-card-btn"
+                variant="emerald"
+                size="sm"
+                disabled={sharing}
+                onClick={handleShareScorecard}
+              >
+                <Share2 size={14} />
+                {t('v3.shareCard')}
+              </ArcadeButton>
+            )}
             {view && def && (
               <ArcadeButton id="solo-restart-btn" variant="secondary" size="sm" onClick={startGame}>
                 <RotateCcw size={14} />
@@ -369,15 +420,31 @@ export default function UniversalSoloPage({
                   </p>
                 </div>
               ) : (
-                <GameStageRenderer
-                  gameId={gameId}
-                  view={view}
-                  locale={locale}
-                  onAction={handleAction}
-                  onReplay={startGame}
-                  onExit={() => router.push('/')}
-                  exitLabel={t('blitz.backLobby')}
-                />
+                <>
+                  <GameStageRenderer
+                    gameId={gameId}
+                    view={view}
+                    locale={locale}
+                    onAction={handleAction}
+                    onReplay={startGame}
+                    onExit={() => router.push('/')}
+                    exitLabel={t('blitz.backLobby')}
+                  />
+                  {view.phase === 'finished' && view.outcome && (
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
+                      <ArcadeButton
+                        id="solo-share-card-footer-btn"
+                        variant="emerald"
+                        size="md"
+                        disabled={sharing}
+                        onClick={handleShareScorecard}
+                      >
+                        <Share2 size={16} />
+                        {locale === 'id' ? 'Bagikan Hasil (PNG)' : 'Share Result (PNG)'}
+                      </ArcadeButton>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
@@ -386,6 +453,7 @@ export default function UniversalSoloPage({
 
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />
       <HowToPlayModal gameId={guideOpen ? gameId : null} onClose={() => setGuideOpen(false)} />
+      {toast && <div className="av-toast">{toast}</div>}
     </div>
   );
 }

@@ -3,6 +3,12 @@ import { censorProfanity, containsProfanity, sanitizeNickname } from './profanit
 import { getMessages } from './i18n';
 import { GAMES_CATALOG, getMaxPlayersForRoom } from './games-catalog';
 import { GAME_GUIDES, getGameGuide } from './game-guides';
+import {
+  ACHIEVEMENTS,
+  evaluateAchievements,
+  evaluateDailyChallengeProgress,
+  getDailyChallenges,
+} from './achievements';
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const out: string[] = [];
@@ -45,7 +51,7 @@ describe('@arenaverse/config', () => {
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'public')).toBe(12);
   });
 
-  it('provides bilingual guides for all 12 games', () => {
+  it('provides bilingual guides for all 18 games', () => {
     const expectedIds = [
       'warmup-blitz',
       'color-clash',
@@ -59,6 +65,12 @@ describe('@arenaverse/config', () => {
       'capsa-banting',
       'chess-classic',
       'air-hockey-3d',
+      'domino-gaple',
+      'werewolf-mini',
+      'sambung-kata',
+      'codenames',
+      'congklak',
+      'karambol-3d',
     ];
     expect(Object.keys(GAME_GUIDES).sort()).toEqual([...expectedIds].sort());
     for (const id of expectedIds) {
@@ -76,5 +88,62 @@ describe('@arenaverse/config', () => {
       expect(guide!.tip.en.length).toBeGreaterThan(0);
     }
     expect(getGameGuide('nonexistent-game')).toBeUndefined();
+  });
+
+  it('evaluates all 16 bilingual achievements accurately', () => {
+    expect(ACHIEVEMENTS.length).toBe(16);
+    for (const a of ACHIEVEMENTS) {
+      expect(a.name.id.length).toBeGreaterThan(0);
+      expect(a.name.en.length).toBeGreaterThan(0);
+      expect(a.title.id.length).toBeGreaterThan(0);
+      expect(a.title.en.length).toBeGreaterThan(0);
+    }
+
+    const records = [
+      { gameId: 'capsa-banting', won: true, score: 100, playedAt: '2026-12-26T05:00:00Z' },
+      { gameId: 'chess-classic', won: true, score: 1, playedAt: '2026-12-26T05:10:00Z' },
+      { gameId: 'mini-golf-3d', won: false, score: 18, playedAt: '2026-12-26T05:20:00Z' },
+      { gameId: 'undercover', won: true, score: 50, playedAt: '2026-12-26T05:30:00Z' },
+      { gameId: 'domino-gaple', won: true, score: 40, playedAt: '2026-12-26T05:40:00Z' },
+      { gameId: 'congklak', won: true, score: 45, playedAt: '2026-12-26T05:50:00Z' },
+    ];
+    const results = evaluateAchievements(records, { streakDays: 3, tournamentWins: 1 });
+    const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+
+    expect(byId['first-match'].unlocked).toBe(true);
+    expect(byId['first-win'].unlocked).toBe(true);
+    expect(byId['five-wins'].unlocked).toBe(true);
+    expect(byId['capsa-king'].unlocked).toBe(true);
+    expect(byId['chess-gm'].unlocked).toBe(true);
+    expect(byId['golf-ace'].unlocked).toBe(false);
+    expect(byId['undercover-spy'].unlocked).toBe(true);
+    expect(byId['gaple-king'].unlocked).toBe(true);
+    expect(byId['congklak-master'].unlocked).toBe(true);
+    expect(byId['karambol-striker'].unlocked).toBe(false);
+    expect(byId['explorer-6'].unlocked).toBe(true);
+    expect(byId['streak-3'].unlocked).toBe(true);
+    expect(byId['tourney-champ'].unlocked).toBe(true);
+  });
+
+  it('generates deterministic daily challenges and evaluates progress', () => {
+    const dayA1 = getDailyChallenges('2026-12-26');
+    const dayA2 = getDailyChallenges('2026-12-26');
+    expect(dayA1).toEqual(dayA2);
+    expect(dayA1.length).toBe(3);
+
+    const featuredGameId = dayA1[0].gameId!;
+    const records = [
+      { gameId: featuredGameId, won: false, score: 10, playedAt: '2026-12-26T01:00:00Z' },
+      { gameId: 'warmup-blitz', won: true, score: 200, playedAt: '2026-12-26T02:00:00Z' },
+      { gameId: 'chess-classic', won: true, score: 1, playedAt: '2026-12-25T23:59:00Z' },
+    ];
+    const progress = evaluateDailyChallengeProgress(dayA1, records, '2026-12-26');
+    expect(progress[0].completed).toBe(true);
+    expect(progress[1].completed).toBe(true);
+    expect(progress[2].completed).toBe(true);
+    expect(progress[2].progress).toBe(2);
+
+    const emptyProgress = evaluateDailyChallengeProgress(dayA1, records, '2026-12-27');
+    expect(emptyProgress.every((p) => !p.completed && p.progress === 0)).toBe(true);
   });
 });

@@ -19,6 +19,8 @@ import {
   type RoomSnapshot,
   type RoomSpectator,
   type ServerMessage,
+  type TournamentMatchSlot,
+  type TournamentState,
 } from '@arenaverse/game-sdk';
 import {
   CURRENT_SEASON_ID,
@@ -32,6 +34,7 @@ import { getRegisteredGame } from './game-registry';
 const RECONNECT_GRACE_MS = 45_000;
 const CHAT_LIMIT_COUNT = 5;
 const CHAT_WINDOW_MS = 5_000;
+const SPECTATOR_CHEER_COOLDOWN_MS = 1_500;
 const MAX_CHAT_HISTORY = 60;
 const STATE_SAVE_INTERVAL_MS = 5_000;
 const LOBBY_HEARTBEAT_INTERVAL_MS = 90_000;
@@ -50,6 +53,16 @@ interface SocketAttachment {
 interface DisconnectEntry {
   playerId: string;
   deadlineMs: number;
+}
+
+interface TournamentParticipantProfile {
+  playerId: string;
+  nickname: string;
+  avatarConfig: string;
+  isBot: boolean;
+  botDifficulty?: BotDifficulty;
+  team?: 'A' | 'B' | null;
+  title?: string;
 }
 
 interface PersistedRoomState {
@@ -79,6 +92,9 @@ interface PersistedRoomState {
   rankedCountdownEndsAt: number | null;
   nextGameVotes: Record<string, string>;
   rematchReadyIds: string[];
+  tournament: TournamentState | null;
+  tournamentParticipants: Record<string, TournamentParticipantProfile>;
+  spectatorPredictions: Record<string, string>;
 }
 
 function generateSecretToken(): string {
@@ -104,6 +120,7 @@ export class PartyRoomDO extends DurableObject<Env> {
   private state: PersistedRoomState | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private chatTimestamps = new Map<string, number[]>();
+  private lastCheerAt = new Map<string, number>();
   private lastTickAt = 0;
   private lastSavedAt = 0;
   private lastLobbySyncAt = 0;
@@ -143,6 +160,22 @@ export class PartyRoomDO extends DurableObject<Env> {
           ? loaded.nextGameVotes
           : {},
       rematchReadyIds: Array.isArray(loaded.rematchReadyIds) ? loaded.rematchReadyIds : [],
+      tournament:
+        loaded.tournament && typeof loaded.tournament === 'object' && !Array.isArray(loaded.tournament)
+          ? loaded.tournament
+          : null,
+      tournamentParticipants:
+        loaded.tournamentParticipants &&
+        typeof loaded.tournamentParticipants === 'object' &&
+        !Array.isArray(loaded.tournamentParticipants)
+          ? loaded.tournamentParticipants
+          : {},
+      spectatorPredictions:
+        loaded.spectatorPredictions &&
+        typeof loaded.spectatorPredictions === 'object' &&
+        !Array.isArray(loaded.spectatorPredictions)
+          ? loaded.spectatorPredictions
+          : {},
     };
     return this.state;
   }
@@ -181,6 +214,8 @@ export class PartyRoomDO extends DurableObject<Env> {
       rankedCountdownEndsAt: state.rankedCountdownEndsAt ?? null,
       nextGameVotes: state.nextGameVotes ?? {},
       rematchReadyIds: state.rematchReadyIds ?? [],
+      tournament: state.tournament ?? null,
+      spectatorPredictions: state.spectatorPredictions ?? {},
     };
   }
 
@@ -308,6 +343,13 @@ export class PartyRoomDO extends DurableObject<Env> {
   }
 
   private reassignHostIfNeeded(state: PersistedRoomState): void {
+    if (
+      state.tournament?.status === 'active' &&
+      state.spectators.some((s) => s.playerId === state.hostPlayerId)
+    ) {
+      state.players = state.players.map((p) => ({ ...p, isHost: false }));
+      return;
+    }
     const inactiveIds = new Set([...state.departedMidMatchIds, ...state.abandonedRankedIds]);
     const activeHost = state.players.find(
       (p) => p.playerId === state.hostPlayerId && !p.isBot && !inactiveIds.has(p.playerId),
@@ -513,11 +555,183 @@ export class PartyRoomDO extends DurableObject<Env> {
     if (state.nextGameVotes && playerId in state.nextGameVotes) {
       delete state.nextGameVotes[playerId];
     }
+    if (state.spectatorPredictions && playerId in state.spectatorPredictions) {
+      delete state.spectatorPredictions[playerId];
+    }
     if (Array.isArray(state.rematchReadyIds)) {
       state.rematchReadyIds = state.rematchReadyIds.filter((id) => id !== playerId);
     } else {
       state.rematchReadyIds = [];
     }
+  }
+
+  private buildTournamentBracket(
+    gameId: string,
+    participants: TournamentParticipantProfile[],
+  ): TournamentState {
+    const bracketSize = participants.length <= 4 ? 4 : 8;
+    const totalRounds = Math.log2(bracketSize);
+    const matchCount = bracketSize / 2;
+    const rounds: TournamentMatchSlot[][] = [];
+
+    const round0: TournamentMatchSlot[] = [];
+    for (let i = 0; i < matchCount; i += 1) {
+      const a = participants[i] ?? null;
+      const b = participants[bracketSize - 1 - i] ?? null;
+      const isBye = Boolean(a && !b);
+      round0.push({
+        id: `r0-m${i}`,
+        playerAId: a?.playerId ?? null,
+        playerANickname: a?.nickname ?? null,
+        playerBId: b?.playerId ?? null,
+        playerBNickname: b?.nickname ?? null,
+        winnerId: isBye ? (a?.playerId ?? null) : null,
+        winnerNickname: isBye ? (a?.nickname ?? null) : null,
+        isBye: isBye ? true : undefined,
+        completed: isBye,
+      });
+    }
+    rounds.push(round0);
+
+    for (let r = 1; r < totalRounds; r += 1) {
+      const slotsInRound = bracketSize / 2 ** (r + 1);
+      const roundSlots: TournamentMatchSlot[] = [];
+      for (let m = 0; m < slotsInRound; m += 1) {
+        roundSlots.push({
+          id: `r${r}-m${m}`,
+          playerAId: null,
+          playerANickname: null,
+          playerBId: null,
+          playerBNickname: null,
+          winnerId: null,
+          winnerNickname: null,
+          completed: false,
+        });
+      }
+      rounds.push(roundSlots);
+    }
+
+    // Propagate Round 0 BYE winners immediately into Round 1
+    if (rounds.length > 1) {
+      for (let i = 0; i < rounds[0].length; i += 1) {
+        const slot = rounds[0][i];
+        if (slot.isBye && slot.winnerId) {
+          const nextSlot = rounds[1][Math.floor(i / 2)];
+          if (i % 2 === 0) {
+            nextSlot.playerAId = slot.winnerId;
+            nextSlot.playerANickname = slot.winnerNickname;
+          } else {
+            nextSlot.playerBId = slot.winnerId;
+            nextSlot.playerBNickname = slot.winnerNickname;
+          }
+        }
+      }
+    }
+
+    const next = this.findNextPlayableTournamentSlot(rounds);
+    return {
+      id: `tourney-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      gameId,
+      status: 'active',
+      rounds,
+      currentRoundIndex: next?.roundIndex ?? 0,
+      currentMatchIndex: next?.matchIndex ?? 0,
+      championId: null,
+      championNickname: null,
+      participantIds: participants.map((p) => p.playerId),
+    };
+  }
+
+  private findNextPlayableTournamentSlot(
+    rounds: TournamentMatchSlot[][],
+  ): { roundIndex: number; matchIndex: number } | null {
+    for (let r = 0; r < rounds.length; r += 1) {
+      for (let m = 0; m < rounds[r].length; m += 1) {
+        const slot = rounds[r][m];
+        if (!slot.completed && !slot.isBye && slot.playerAId && slot.playerBId) {
+          return { roundIndex: r, matchIndex: m };
+        }
+      }
+    }
+    return null;
+  }
+
+  private seatTournamentMatch(
+    state: PersistedRoomState,
+    roundIndex: number,
+    matchIndex: number,
+  ): boolean {
+    if (!state.tournament) return false;
+    const slot = state.tournament.rounds[roundIndex]?.[matchIndex];
+    if (!slot || !slot.playerAId || !slot.playerBId) return false;
+
+    const livePlayerById = new Map<string, RoomPlayer>();
+    for (const p of state.players) {
+      livePlayerById.set(p.playerId, p);
+    }
+    const liveSpecById = new Map<string, RoomSpectator>();
+    for (const s of state.spectators) {
+      liveSpecById.set(s.playerId, s);
+    }
+
+    const makeSeatedPlayer = (pid: string, seatIndex: number): RoomPlayer => {
+      const liveP = livePlayerById.get(pid);
+      const liveS = liveSpecById.get(pid);
+      const meta = state.tournamentParticipants[pid];
+      const nickname = liveP?.nickname ?? liveS?.nickname ?? meta?.nickname ?? 'Player';
+      const avatarConfig = liveP?.avatarConfig ?? liveS?.avatarConfig ?? meta?.avatarConfig ?? '{}';
+      const isBot = liveP?.isBot ?? meta?.isBot ?? false;
+      return {
+        playerId: pid,
+        nickname,
+        avatarConfig,
+        seatIndex,
+        isHost: !isBot && pid === state.hostPlayerId,
+        isBot,
+        botDifficulty: liveP?.botDifficulty ?? meta?.botDifficulty,
+        ready: true,
+        connectionStatus: liveP?.connectionStatus ?? liveS?.connectionStatus ?? (isBot ? 'online' : 'online'),
+        standInActive: false,
+        inVoice: liveP?.inVoice ?? liveS?.inVoice ?? false,
+        voiceMuted: liveP?.voiceMuted ?? liveS?.voiceMuted ?? isBot,
+        team: liveP?.team ?? meta?.team ?? null,
+        title: liveP?.title ?? meta?.title,
+      };
+    };
+
+    const activeIds = new Set([slot.playerAId, slot.playerBId]);
+    const seatedA = makeSeatedPlayer(slot.playerAId, 0);
+    const seatedB = makeSeatedPlayer(slot.playerBId, 1);
+
+    // Move all other human members into spectators so they can watch, cheer & predict
+    const newSpectators: RoomSpectator[] = [];
+    const seenSpecIds = new Set<string>();
+    const addSpectator = (spec: RoomSpectator) => {
+      if (activeIds.has(spec.playerId) || seenSpecIds.has(spec.playerId)) return;
+      seenSpecIds.add(spec.playerId);
+      newSpectators.push(spec);
+    };
+
+    for (const s of state.spectators) {
+      addSpectator(s);
+    }
+    for (const p of state.players) {
+      if (p.isBot) continue;
+      addSpectator({
+        playerId: p.playerId,
+        nickname: p.nickname,
+        avatarConfig: p.avatarConfig,
+        connectionStatus: p.connectionStatus,
+        joinedAt: Date.now(),
+        inVoice: p.inVoice,
+        voiceMuted: p.voiceMuted,
+      });
+    }
+
+    state.players = [seatedA, seatedB];
+    state.spectators = newSpectators;
+    this.reindexSeats(state);
+    return true;
   }
 
   private switchGameInternal(state: PersistedRoomState, catalogEntry: GameCatalogEntry): void {
@@ -526,6 +740,9 @@ export class PartyRoomDO extends DurableObject<Env> {
     state.lastOutcome = null;
     state.nextGameVotes = {};
     state.rematchReadyIds = [];
+    state.tournament = null;
+    state.tournamentParticipants = {};
+    state.spectatorPredictions = {};
     this.rebalanceOverflowToSpectators(state);
     // Fill open slots from spectator bench if switching to larger game
     while (state.players.length < this.getMaxPlayers(state) && state.spectators.length > 0) {
@@ -600,6 +817,7 @@ export class PartyRoomDO extends DurableObject<Env> {
     state.rankedCountdownEndsAt = null;
     state.nextGameVotes = {};
     state.rematchReadyIds = [];
+    state.spectatorPredictions = {};
     state.gameState = def.createInitialState(
       state.players.map((p) => ({
         playerId: p.playerId,
@@ -909,6 +1127,59 @@ export class PartyRoomDO extends DurableObject<Env> {
     this.stopTickLoop();
     let finalOutcome: GameOutcome = outcome;
 
+    // Team Mode standings summary when enabled and both teams have >= 1 seated player
+    if (state.houseRules?.teamMode === true) {
+      const teamByPlayer = new Map<string, 'A' | 'B'>();
+      let hasA = false;
+      let hasB = false;
+      for (const p of state.players) {
+        if (p.team === 'A') {
+          teamByPlayer.set(p.playerId, 'A');
+          hasA = true;
+        } else if (p.team === 'B') {
+          teamByPlayer.set(p.playerId, 'B');
+          hasB = true;
+        }
+      }
+      if (hasA && hasB) {
+        let scoreA = 0;
+        let scoreB = 0;
+        let bestRankA = Infinity;
+        let bestRankB = Infinity;
+        for (const r of outcome.rankings) {
+          const team = teamByPlayer.get(r.playerId);
+          if (team === 'A') {
+            scoreA += r.score;
+            bestRankA = Math.min(bestRankA, r.rank);
+          } else if (team === 'B') {
+            scoreB += r.score;
+            bestRankB = Math.min(bestRankB, r.rank);
+          }
+        }
+        let wonA = false;
+        let wonB = false;
+        if (scoreA > scoreB) {
+          wonA = true;
+        } else if (scoreB > scoreA) {
+          wonB = true;
+        } else if (bestRankA < bestRankB) {
+          wonA = true;
+        } else if (bestRankB < bestRankA) {
+          wonB = true;
+        }
+        finalOutcome = {
+          ...finalOutcome,
+          matchSummary: {
+            ...finalOutcome.matchSummary,
+            teamStandings: [
+              { team: 'A', totalScore: scoreA, won: wonA },
+              { team: 'B', totalScore: scoreB, won: wonB },
+            ],
+          },
+        };
+      }
+    }
+
     if (
       state.mode === 'ranked' &&
       outcome.rankings.length >= 2 &&
@@ -917,9 +1188,9 @@ export class PartyRoomDO extends DurableObject<Env> {
       try {
         const mmrChanges = await this.persistRankedOutcome(state, outcome);
         finalOutcome = {
-          ...outcome,
+          ...finalOutcome,
           matchSummary: {
-            ...outcome.matchSummary,
+            ...finalOutcome.matchSummary,
             ranked: true,
             seasonId: CURRENT_SEASON_ID,
             mmrChanges,
@@ -930,9 +1201,87 @@ export class PartyRoomDO extends DurableObject<Env> {
       }
     }
 
+    // Announce accurate spectator predictions before clearing them
+    const predictions = state.spectatorPredictions ?? {};
+    const predictionEntries = Object.entries(predictions);
+    if (predictionEntries.length > 0 && finalOutcome.rankings.length > 0) {
+      const winnerIds = new Set(
+        finalOutcome.rankings.filter((r) => r.rank === 1).map((r) => r.playerId),
+      );
+      const correctPredictors: string[] = [];
+      for (const [predictorId, targetId] of predictionEntries) {
+        if (!winnerIds.has(targetId)) continue;
+        const spec = state.spectators.find((s) => s.playerId === predictorId);
+        const player = state.players.find((p) => p.playerId === predictorId);
+        const meta = state.tournamentParticipants?.[predictorId];
+        const nick = spec?.nickname ?? player?.nickname ?? meta?.nickname;
+        if (nick) correctPredictors.push(nick);
+      }
+      if (correctPredictors.length > 0) {
+        const names = correctPredictors.join(', ');
+        this.pushSystemChat(
+          state.locale === 'id'
+            ? `Tebakan tepat: ${names}!`
+            : `Accurate prediction: ${names}!`,
+        );
+      }
+    }
+    state.spectatorPredictions = {};
+
+    // Advance active tournament bracket if a tournament match just ended
+    const wasInTournament = state.tournament?.status === 'active';
+    if (state.tournament?.status === 'active') {
+      const curR = state.tournament.currentRoundIndex;
+      const curM = state.tournament.currentMatchIndex;
+      const slot = state.tournament.rounds[curR]?.[curM];
+      if (slot) {
+        const top = finalOutcome.rankings.find(
+          (r) => r.playerId === slot.playerAId || r.playerId === slot.playerBId,
+        );
+        const winnerId = top?.playerId ?? slot.playerAId ?? null;
+        const winnerNickname =
+          top?.nickname ??
+          (winnerId === slot.playerAId ? slot.playerANickname : slot.playerBNickname) ??
+          null;
+        slot.winnerId = winnerId;
+        slot.winnerNickname = winnerNickname;
+        slot.completed = true;
+
+        const nextRoundIdx = curR + 1;
+        if (nextRoundIdx < state.tournament.rounds.length) {
+          const nextSlot = state.tournament.rounds[nextRoundIdx][Math.floor(curM / 2)];
+          if (curM % 2 === 0) {
+            nextSlot.playerAId = winnerId;
+            nextSlot.playerANickname = winnerNickname;
+          } else {
+            nextSlot.playerBId = winnerId;
+            nextSlot.playerBNickname = winnerNickname;
+          }
+          const nextPlayable = this.findNextPlayableTournamentSlot(state.tournament.rounds);
+          if (nextPlayable) {
+            state.tournament.currentRoundIndex = nextPlayable.roundIndex;
+            state.tournament.currentMatchIndex = nextPlayable.matchIndex;
+          }
+        } else {
+          state.tournament.status = 'finished';
+          state.tournament.championId = winnerId;
+          state.tournament.championNickname = winnerNickname;
+          if (winnerNickname) {
+            this.pushSystemChat(
+              state.locale === 'id'
+                ? `👑 Juara Turnamen: ${winnerNickname}!`
+                : `👑 Tournament Champion: ${winnerNickname}!`,
+            );
+          }
+        }
+      }
+    }
+
     state.lastOutcome = finalOutcome;
     this.resetMatchToWaiting(state);
-    this.rotateSpectatorsAfterMatch(state);
+    if (!wasInTournament) {
+      this.rotateSpectatorsAfterMatch(state);
+    }
     this.saveState();
     this.broadcast({
       type: 'MATCH_ENDED',
@@ -1149,6 +1498,9 @@ export class PartyRoomDO extends DurableObject<Env> {
         rankedCountdownEndsAt: null,
         nextGameVotes: {},
         rematchReadyIds: [],
+        tournament: null,
+        tournamentParticipants: {},
+        spectatorPredictions: {},
       };
       this.saveState();
       return Response.json({ ok: true });
@@ -1346,6 +1698,10 @@ export class PartyRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'UPDATE_PROFILE') {
       const cleanName = sanitizeNickname(msg.nickname, att.nickname);
+      const hasTitle = typeof msg.title === 'string';
+      const cleanTitle = hasTitle
+        ? censorProfanity(msg.title!.trim()).slice(0, 32) || undefined
+        : undefined;
       att.nickname = cleanName;
       att.avatarConfig = msg.avatarConfig;
       ws.serializeAttachment(att);
@@ -1354,11 +1710,22 @@ export class PartyRoomDO extends DurableObject<Env> {
       if (p) {
         p.nickname = cleanName;
         p.avatarConfig = msg.avatarConfig;
+        if (hasTitle) {
+          p.title = cleanTitle;
+        }
       }
       const s = state.spectators.find((sp) => sp.playerId === att.playerId);
       if (s) {
         s.nickname = cleanName;
         s.avatarConfig = msg.avatarConfig;
+      }
+      if (state.tournamentParticipants?.[att.playerId]) {
+        state.tournamentParticipants[att.playerId] = {
+          ...state.tournamentParticipants[att.playerId],
+          nickname: cleanName,
+          avatarConfig: msg.avatarConfig,
+          ...(hasTitle ? { title: cleanTitle } : {}),
+        };
       }
       if (state.matchPlayerMeta[att.playerId]) {
         state.matchPlayerMeta[att.playerId] = {
@@ -1519,6 +1886,277 @@ export class PartyRoomDO extends DurableObject<Env> {
       state.houseRules = { ...(state.houseRules ?? {}), ...msg.houseRules };
       this.saveState();
       this.broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'SET_TEAM') {
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Teams are disabled in Ranked mode.',
+        });
+        return;
+      }
+      const targetId = msg.playerId ?? att.playerId;
+      if (targetId !== att.playerId && !isHost) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'HOST_ONLY',
+          message: 'Only the Host can assign another player’s team.',
+        });
+        return;
+      }
+      const targetPlayer = state.players.find((pl) => pl.playerId === targetId);
+      if (!targetPlayer) return;
+      targetPlayer.team = msg.team;
+      if (state.tournamentParticipants?.[targetId]) {
+        state.tournamentParticipants[targetId].team = msg.team;
+      }
+      this.saveState();
+      this.broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'START_TOURNAMENT') {
+      if (!isHost) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'HOST_ONLY',
+          message: 'Only the Host can start a tournament.',
+        });
+        return;
+      }
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Tournaments are available in casual rooms only.',
+        });
+        return;
+      }
+      if (state.status === 'playing') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'MATCH_IN_PROGRESS',
+          message: 'Cannot start a tournament while a match is in progress.',
+        });
+        return;
+      }
+      const def = getRegisteredGame(state.gameId);
+      if (!def || def.maxPlayers !== 2) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'TOURNAMENT_UNSUPPORTED',
+          message: 'Tournaments are only supported for 1v1 games (max 2 players).',
+        });
+        return;
+      }
+
+      const seen = new Set<string>();
+      const participants: TournamentParticipantProfile[] = [];
+      for (const p of state.players) {
+        if (seen.has(p.playerId)) continue;
+        seen.add(p.playerId);
+        participants.push({
+          playerId: p.playerId,
+          nickname: p.nickname,
+          avatarConfig: p.avatarConfig,
+          isBot: p.isBot,
+          botDifficulty: p.botDifficulty,
+          team: p.team ?? null,
+          title: p.title,
+        });
+      }
+      for (const s of state.spectators) {
+        if (seen.has(s.playerId)) continue;
+        seen.add(s.playerId);
+        participants.push({
+          playerId: s.playerId,
+          nickname: s.nickname,
+          avatarConfig: s.avatarConfig,
+          isBot: false,
+        });
+      }
+      const capped = participants.slice(0, 8);
+      if (capped.length < 3 || capped.length > 8) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'TOURNAMENT_PLAYERS',
+          message: 'Tournaments require 3 to 8 participants.',
+        });
+        return;
+      }
+
+      const profileMap: Record<string, TournamentParticipantProfile> = {};
+      for (const entry of capped) {
+        profileMap[entry.playerId] = entry;
+      }
+      state.tournamentParticipants = profileMap;
+      state.tournament = this.buildTournamentBracket(state.gameId, capped);
+      state.spectatorPredictions = {};
+
+      const curR = state.tournament.currentRoundIndex;
+      const curM = state.tournament.currentMatchIndex;
+      const seated = this.seatTournamentMatch(state, curR, curM);
+      const slot = state.tournament.rounds[curR]?.[curM];
+      if (slot) {
+        this.pushSystemChat(
+          state.locale === 'id'
+            ? `🏆 Turnamen dimulai! ${slot.playerANickname} VS ${slot.playerBNickname}`
+            : `🏆 Tournament started! ${slot.playerANickname} VS ${slot.playerBNickname}`,
+        );
+      }
+      if (seated) {
+        const started = await this.startMatchInternal(state);
+        if (started) return;
+      }
+      this.saveState();
+      this.broadcastRoomState();
+      await this.syncLobbyRegistry();
+      return;
+    }
+
+    if (msg.type === 'ADVANCE_TOURNAMENT') {
+      if (!isHost) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'HOST_ONLY',
+          message: 'Only the Host can advance the tournament.',
+        });
+        return;
+      }
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Tournaments are available in casual rooms only.',
+        });
+        return;
+      }
+      if (state.status === 'playing' || !state.tournament || state.tournament.status !== 'active') {
+        return;
+      }
+      const next = this.findNextPlayableTournamentSlot(state.tournament.rounds);
+      if (!next) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'NO_NEXT_MATCH',
+          message: 'No playable tournament match remaining.',
+        });
+        return;
+      }
+      state.tournament.currentRoundIndex = next.roundIndex;
+      state.tournament.currentMatchIndex = next.matchIndex;
+      const slot = state.tournament.rounds[next.roundIndex][next.matchIndex];
+      const seated = this.seatTournamentMatch(state, next.roundIndex, next.matchIndex);
+      if (!seated) return;
+      this.pushSystemChat(
+        state.locale === 'id'
+          ? `Match berikutnya: ${slot.playerANickname} VS ${slot.playerBNickname}`
+          : `Next match: ${slot.playerANickname} VS ${slot.playerBNickname}`,
+      );
+      const started = await this.startMatchInternal(state);
+      if (!started) {
+        this.saveState();
+        this.broadcastRoomState();
+        await this.syncLobbyRegistry();
+      }
+      return;
+    }
+
+    if (msg.type === 'STOP_TOURNAMENT') {
+      if (!isHost) return;
+      if (state.mode === 'ranked') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RANKED_ACTION_LOCKED',
+          message: 'Tournaments are available in casual rooms only.',
+        });
+        return;
+      }
+      if (state.status === 'playing') {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'MATCH_IN_PROGRESS',
+          message: 'Stop the current match before ending the tournament.',
+        });
+        return;
+      }
+      state.tournament = null;
+      state.tournamentParticipants = {};
+      state.spectatorPredictions = {};
+      this.reassignHostIfNeeded(state);
+      this.saveState();
+      this.broadcastRoomState();
+      await this.syncLobbyRegistry();
+      return;
+    }
+
+    if (msg.type === 'SPECTATOR_PREDICT') {
+      const isRoomMember =
+        state.spectators.some((s) => s.playerId === att.playerId) ||
+        state.players.some((p) => p.playerId === att.playerId);
+      if (!isRoomMember) return;
+
+      const isActiveCombatant =
+        state.tournament?.status === 'active'
+          ? (() => {
+              const slot =
+                state.tournament.rounds[state.tournament.currentRoundIndex]?.[
+                  state.tournament.currentMatchIndex
+                ];
+              return slot
+                ? slot.playerAId === att.playerId || slot.playerBId === att.playerId
+                : state.players.some((p) => p.playerId === att.playerId);
+            })()
+          : state.players.some((p) => p.playerId === att.playerId);
+
+      if (isActiveCombatant) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'SPECTATOR_ONLY',
+          message: 'Active match players cannot submit predictions.',
+        });
+        return;
+      }
+
+      const validTarget = state.players.some((p) => p.playerId === msg.targetPlayerId);
+      if (!validTarget) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'INVALID_TARGET',
+          message: 'Prediction target must be an active player in this match.',
+        });
+        return;
+      }
+
+      state.spectatorPredictions = state.spectatorPredictions ?? {};
+      state.spectatorPredictions[att.playerId] = msg.targetPlayerId;
+      this.saveState();
+      this.broadcastRoomState();
+      return;
+    }
+
+    if (msg.type === 'SPECTATOR_CHEER') {
+      const nowMs = Date.now();
+      const last = this.lastCheerAt.get(att.playerId) ?? 0;
+      if (nowMs - last < SPECTATOR_CHEER_COOLDOWN_MS) {
+        this.sendToSocket(ws, {
+          type: 'ERROR',
+          code: 'RATE_LIMITED',
+          message: 'Please wait a moment before cheering again.',
+        });
+        return;
+      }
+      this.lastCheerAt.set(att.playerId, nowMs);
+      this.broadcast({
+        type: 'SPECTATOR_CHEER_EVENT',
+        playerId: att.playerId,
+        nickname: att.nickname,
+        kind: msg.kind,
+        at: nowMs,
+      });
       return;
     }
 

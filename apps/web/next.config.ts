@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
     '@arenaverse/config',
     '@arenaverse/db',
     '@arenaverse/game-sdk',
+    '@arenaverse/tabletop-3d',
     '@arenaverse/ui',
     '@arenaverse/game-color-clash',
     '@arenaverse/game-ludo-classic',

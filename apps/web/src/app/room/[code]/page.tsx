@@ -34,9 +34,11 @@ import {
   Play,
   Send,
   Share2,
+  Sparkles,
   Square,
   Trash2,
   Trophy,
+  Users,
   Volume2,
   Wifi,
   HelpCircle,
@@ -46,8 +48,46 @@ import { AvatarStudioModal } from '@/components/AvatarStudioModal';
 import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { GameStageRenderer } from '@/components/GameStageRenderer';
 import { recordLocalMatch } from '@/lib/history-store';
+import { incrementTournamentWins, recordDailyActivity } from '@/lib/progression-store';
+import { shareOrDownloadMatchCard } from '@/lib/share-card';
 import { useSession } from '@/lib/session';
 import { getRealtimeWsUrl } from '@/lib/realtime-client';
+
+const TEAM_SUPPORTED_GAMES = new Set([
+  'color-clash',
+  'capsa-banting',
+  'trivia-arena',
+  'domino-gaple',
+  'codenames',
+]);
+
+const TOURNEY_SUPPORTED_GAMES = new Set([
+  'connect-four',
+  'chess-classic',
+  'air-hockey-3d',
+  'congklak',
+]);
+
+const CHEER_OPTIONS = [
+  { kind: 'confetti', emoji: '🎉' },
+  { kind: 'fire', emoji: '🔥' },
+  { kind: 'clap', emoji: '👏' },
+  { kind: 'wow', emoji: '🤩' },
+] as const;
+
+const CHEER_EMOJI_MAP: Record<'confetti' | 'fire' | 'clap' | 'wow', string> = {
+  confetti: '🎉',
+  fire: '🔥',
+  clap: '👏',
+  wow: '🤩',
+};
+
+interface CheerBurstItem {
+  id: string;
+  nickname: string;
+  emoji: string;
+  leftPct: number;
+}
 
 export default function PartyRoomPage({
   params,
@@ -57,11 +97,13 @@ export default function PartyRoomPage({
   const { code: rawCode } = use(params);
   const code = rawCode.toUpperCase();
   const router = useRouter();
-  const { ready, playerId, nickname, avatarSerialized, locale, ensureToken, t } = useSession();
+  const { ready, playerId, nickname, avatarSerialized, equippedTitle, locale, ensureToken, t } = useSession();
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [recentEmotes, setRecentEmotes] = useState<Array<{ id: string; nickname: string; text: string }>>([]);
+  const [cheerBursts, setCheerBursts] = useState<CheerBurstItem[]>([]);
+  const [sharingCard, setSharingCard] = useState(false);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [selfId, setSelfId] = useState(playerId);
   const [isSpectator, setIsSpectator] = useState(false);
@@ -89,6 +131,7 @@ export default function PartyRoomPage({
   const intentionallyLeavingRef = useRef(false);
   const chatLogRef = useRef<HTMLDivElement | null>(null);
   const voiceRef = useRef<WebRtcMeshVoiceTransport | null>(null);
+  const recordedTourneyIdRef = useRef<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -101,6 +144,7 @@ export default function PartyRoomPage({
   const selfIdRef = useRef(selfId);
   const nicknameRef = useRef(nickname);
   const avatarRef = useRef(avatarSerialized);
+  const equippedTitleRef = useRef(equippedTitle);
   const localeRef = useRef(locale);
   ensureTokenRef.current = ensureToken;
   tRef.current = t;
@@ -108,6 +152,7 @@ export default function PartyRoomPage({
   selfIdRef.current = selfId;
   nicknameRef.current = nickname;
   avatarRef.current = avatarSerialized;
+  equippedTitleRef.current = equippedTitle;
   localeRef.current = locale;
 
   const sendWs = useCallback((msg: ClientMessage) => {
@@ -179,6 +224,17 @@ export default function PartyRoomPage({
             setRoom(msg.room);
             setIsSpectator(msg.isSpectator);
             setGameView((msg.gameView as { phase?: string } | null) ?? null);
+            const me = msg.room.players.find((p) => p.playerId === msg.playerId);
+            if (equippedTitleRef.current && me && me.title !== equippedTitleRef.current && ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  type: 'UPDATE_PROFILE',
+                  nickname: sanitizeNickname(nicknameRef.current, me.nickname),
+                  avatarConfig: avatarRef.current,
+                  title: equippedTitleRef.current,
+                }),
+              );
+            }
             sfx.join();
           } else if (msg.type === 'ROOM_STATE') {
             setRoom(msg.room);
@@ -218,6 +274,7 @@ export default function PartyRoomPage({
                 mmrDelta: myMmr?.mmrDelta,
                 playedAt: new Date().toISOString(),
               });
+              recordDailyActivity();
             }
           } else if (msg.type === 'CHAT_MESSAGE') {
             setRoom((prev) =>
@@ -234,6 +291,15 @@ export default function PartyRoomPage({
             window.setTimeout(() => {
               setRecentEmotes((prev) => prev.filter((item) => item.id !== eid));
             }, 2800);
+          } else if (msg.type === 'SPECTATOR_CHEER_EVENT') {
+            sfx.emote();
+            const cid = `${msg.playerId}-${msg.at}-${Math.random().toString(36).slice(2, 5)}`;
+            const leftPct = 12 + Math.floor(Math.random() * 68);
+            const emoji = CHEER_EMOJI_MAP[msg.kind] ?? '🎉';
+            setCheerBursts((prev) => [...prev.slice(-7), { id: cid, nickname: msg.nickname, emoji, leftPct }]);
+            window.setTimeout(() => {
+              setCheerBursts((prev) => prev.filter((item) => item.id !== cid));
+            }, 2600);
           } else if (msg.type === 'VOICE_SIGNAL') {
             voiceRef.current?.handleSignal(msg.fromPlayerId, msg.payload).catch(() => undefined);
           } else if (msg.type === 'PONG') {
@@ -417,6 +483,76 @@ export default function PartyRoomPage({
   const isHost = room?.hostPlayerId === selfId;
   const activeGame = room ? getGameById(room.gameId) : undefined;
   const myPlayer = room?.players.find((p) => p.playerId === selfId);
+  const isTeamSupported = Boolean(room && room.mode !== 'ranked' && TEAM_SUPPORTED_GAMES.has(room.gameId));
+  const isTeamMode = isTeamSupported && room?.houseRules?.teamMode === true;
+  const isTourneySupported = Boolean(room && room.mode !== 'ranked' && TOURNEY_SUPPORTED_GAMES.has(room.gameId));
+  const totalTourneyParticipants = (room?.players.length ?? 0) + (room?.spectators.length ?? 0);
+
+  useEffect(() => {
+    const tState = room?.tournament;
+    if (!tState || tState.status !== 'finished' || !tState.championId) return;
+    if (tState.championId !== selfId) return;
+    if (recordedTourneyIdRef.current === tState.id) return;
+    recordedTourneyIdRef.current = tState.id;
+    incrementTournamentWins();
+  }, [room?.tournament, selfId]);
+
+  const handleShareScorecard = async () => {
+    if (!room?.lastOutcome || sharingCard) return;
+    setSharingCard(true);
+    try {
+      const rankings = room.lastOutcome.rankings ?? [];
+      const me = rankings.find((r) => r.playerId === selfId) ?? rankings[0];
+      const modeLabel =
+        room.mode === 'ranked'
+          ? t('profilePage.modeRanked')
+          : room.mode === 'public'
+            ? t('profilePage.modePublic')
+            : t('profilePage.modeParty');
+      const result = await shareOrDownloadMatchCard({
+        gameTitle: activeGame?.title[locale] ?? room.gameId,
+        modeLabel,
+        playerName: me?.nickname ?? nickname,
+        playerTitle: equippedTitle || undefined,
+        rank: me?.rank ?? 1,
+        score: me?.score ?? 0,
+        totalPlayers: Math.max(1, rankings.length),
+        podium: rankings.slice(0, 4).map((r) => ({
+          rank: r.rank,
+          nickname: r.nickname,
+          score: r.score,
+        })),
+        locale,
+      });
+      if (result === 'shared' || result === 'downloaded') {
+        showToast(t('v3.shareCopied'));
+      }
+    } finally {
+      setSharingCard(false);
+    }
+  };
+
+  const winningTeamSummary = (() => {
+    const raw = room?.lastOutcome?.matchSummary?.teamStandings as unknown;
+    if (!raw) return null;
+    if (Array.isArray(raw) && raw.length > 0) {
+      const list = raw as Array<{ team?: string; score?: number; won?: boolean; rank?: number }>;
+      const winner =
+        list.find((x) => x.won === true || x.rank === 1) ??
+        [...list].sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))[0];
+      if (winner?.team === 'A' || winner?.team === 'B') {
+        return { team: winner.team as 'A' | 'B', score: winner.score };
+      }
+    }
+    if (typeof raw === 'object' && raw !== null) {
+      const rec = raw as Record<string, unknown>;
+      if (typeof rec.A === 'number' && typeof rec.B === 'number') {
+        return rec.A >= rec.B ? { team: 'A' as const, score: rec.A } : { team: 'B' as const, score: rec.B };
+      }
+    }
+    return null;
+  })();
+
   const voiceMembers = room
     ? [
         ...room.players.filter((p) => p.inVoice).map((p) => ({
@@ -504,6 +640,21 @@ export default function PartyRoomPage({
           <div className="av-room-grid">
             {/* Main Stage */}
             <section className="av-stage-panel" style={{ position: 'relative' }}>
+              {cheerBursts.length > 0 && (
+                <div className="av-cheer-burst-layer" aria-live="polite">
+                  {cheerBursts.map((cb) => (
+                    <div
+                      key={cb.id}
+                      className="av-cheer-burst"
+                      style={{ left: `${cb.leftPct}%` }}
+                    >
+                      <span>{cb.emoji}</span>
+                      <span>{cb.nickname}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {room.status === 'playing' && recentEmotes.length > 0 && (
                 <div className="av-ingame-emotes" aria-live="polite">
                   {recentEmotes.map((em) => (
@@ -567,6 +718,98 @@ export default function PartyRoomPage({
                 </div>
               </div>
 
+              {/* Mini Tournament Bracket Panel */}
+              {room.tournament && (
+                <div className="av-tourney-panel" id="room-tourney-panel">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Trophy size={17} color="#ff9f1c" />
+                      <strong style={{ fontFamily: 'var(--av-font-display)', fontSize: '0.98rem' }}>
+                        {t('v3.tournamentTitle')}
+                      </strong>
+                    </div>
+                    {isHost && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        {room.tournament.status === 'active' && room.status === 'waiting' && (
+                          <ArcadeButton
+                            id="tourney-next-btn"
+                            variant="primary"
+                            size="sm"
+                            onClick={() => sendWs({ type: 'ADVANCE_TOURNAMENT' })}
+                          >
+                            <Play size={13} />
+                            {t('v3.nextMatch')}
+                          </ArcadeButton>
+                        )}
+                        <ArcadeButton
+                          id="tourney-stop-btn"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => sendWs({ type: 'STOP_TOURNAMENT' })}
+                        >
+                          <Square size={12} />
+                          {t('v3.stopTournament')}
+                        </ArcadeButton>
+                      </div>
+                    )}
+                  </div>
+
+                  {room.tournament.status === 'finished' && room.tournament.championNickname && (
+                    <div className="av-tourney-champion" id="tourney-champion-banner">
+                      <Crown size={18} color="#ff9f1c" />
+                      <span>
+                        {t('v3.champion')}: {room.tournament.championNickname}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="av-tourney-scroll">
+                    {room.tournament.rounds.map((roundSlots, rIdx) => (
+                      <div key={`round-${rIdx}`} className="av-tourney-round">
+                        <span className="av-tourney-round-label">
+                          {rIdx === room.tournament!.rounds.length - 1
+                            ? 'Final'
+                            : rIdx === room.tournament!.rounds.length - 2
+                              ? 'Semifinal'
+                              : `Round ${rIdx + 1}`}
+                        </span>
+                        {roundSlots.map((slot, mIdx) => {
+                          const isActive =
+                            room.tournament!.status === 'active' &&
+                            room.tournament!.currentRoundIndex === rIdx &&
+                            room.tournament!.currentMatchIndex === mIdx &&
+                            !slot.completed;
+                          return (
+                            <div
+                              key={slot.id}
+                              className="av-tourney-match"
+                              data-active={isActive}
+                              data-completed={slot.completed}
+                            >
+                              <div className="av-tourney-slot" data-winner={Boolean(slot.winnerId && slot.winnerId === slot.playerAId)}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {slot.playerANickname ?? (slot.isBye ? t('v3.bye') : '—')}
+                                </span>
+                                {slot.isBye && !slot.playerBId && (
+                                  <span className="av-mini-pill av-mini-pill-amber">{t('v3.bye')}</span>
+                                )}
+                                {slot.winnerId && slot.winnerId === slot.playerAId && <Crown size={12} />}
+                              </div>
+                              <div className="av-tourney-slot" data-winner={Boolean(slot.winnerId && slot.winnerId === slot.playerBId)}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {slot.playerBNickname ?? (slot.isBye ? t('v3.bye') : '—')}
+                                </span>
+                                {slot.winnerId && slot.winnerId === slot.playerBId && <Crown size={12} />}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Active Game Stage vs Lobby Roster */}
               {room.status === 'playing' && gameView ? (
                 <>
@@ -579,6 +822,64 @@ export default function PartyRoomPage({
                     onReplay={isHost ? () => sendWs({ type: 'START_MATCH' }) : undefined}
                     onExit={isHost ? () => sendWs({ type: 'STOP_MATCH' }) : undefined}
                   />
+
+                  {isSpectator && (
+                    <div className="av-cheer-bar" id="spectator-cheer-bar">
+                      <div className="av-cheer-row">
+                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--av-cyan)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <Eye size={14} />
+                          {(() => {
+                            const pickedId = room.spectatorPredictions?.[selfId];
+                            const picked = room.players.find((pl) => pl.playerId === pickedId);
+                            return picked
+                              ? t('v3.predicted', { name: picked.nickname })
+                              : t('v3.predictPrompt');
+                          })()}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--av-text-muted)' }}>
+                            {t('v3.cheerPrompt')}
+                          </span>
+                          {CHEER_OPTIONS.map((c) => (
+                            <button
+                              key={c.kind}
+                              id={`cheer-btn-${c.kind}`}
+                              type="button"
+                              className="av-cheer-btn"
+                              aria-label={`${t('v3.cheerPrompt')} ${c.emoji}`}
+                              onClick={() => {
+                                sfx.click();
+                                sendWs({ type: 'SPECTATOR_CHEER', kind: c.kind });
+                              }}
+                            >
+                              {c.emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="av-filter-bar">
+                        {room.players.map((pl) => {
+                          const selected = room.spectatorPredictions?.[selfId] === pl.playerId;
+                          return (
+                            <button
+                              key={pl.playerId}
+                              id={`predict-player-${pl.playerId}`}
+                              type="button"
+                              className="av-chip"
+                              data-active={selected}
+                              onClick={() => {
+                                sfx.click();
+                                sendWs({ type: 'SPECTATOR_PREDICT', targetPlayerId: pl.playerId });
+                              }}
+                            >
+                              {pl.nickname}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {isHost && room.mode !== 'ranked' && gameView.phase !== 'finished' && (
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                       <ArcadeButton variant="secondary" size="sm" onClick={() => sendWs({ type: 'STOP_MATCH' })}>
@@ -590,6 +891,19 @@ export default function PartyRoomPage({
                 </>
               ) : gameView && gameView.phase === 'finished' ? (
                 <>
+                  {winningTeamSummary && (
+                    <div
+                      className="av-team-winner-banner"
+                      data-team={winningTeamSummary.team}
+                      id="room-team-winner-banner"
+                    >
+                      <Trophy size={20} />
+                      <span>
+                        {t('v3.teamWinner', { team: winningTeamSummary.team })}
+                        {typeof winningTeamSummary.score === 'number' ? ` · ${winningTeamSummary.score} pts` : ''}
+                      </span>
+                    </div>
+                  )}
                   {Array.isArray((gameView as { players?: unknown[] }).players) ? (
                     <GameStageRenderer
                       gameId={room.gameId}
@@ -620,11 +934,25 @@ export default function PartyRoomPage({
                           </div>
                         ))}
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <ArcadeButton variant="secondary" onClick={() => setGameView(null)}>
                           {t('blitz.backRoom')}
                         </ArcadeButton>
                       </div>
+                    </div>
+                  )}
+                  {room.lastOutcome && (
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <ArcadeButton
+                        id="room-share-card-btn"
+                        variant="emerald"
+                        size="sm"
+                        disabled={sharingCard}
+                        onClick={handleShareScorecard}
+                      >
+                        <Share2 size={15} />
+                        {locale === 'id' ? 'Bagikan Hasil (PNG)' : 'Share Result (PNG)'}
+                      </ArcadeButton>
                     </div>
                   )}
                   {Array.isArray(room.lastOutcome?.matchSummary?.mmrChanges) && (
@@ -887,11 +1215,37 @@ export default function PartyRoomPage({
                     </div>
                   )}
 
+                  {/* 2v2 Team Mode Toggle (for supported non-ranked games) */}
+                  {isTeamSupported && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        id="rule-team-mode"
+                        disabled={!isHost}
+                        className="av-chip"
+                        data-active={isTeamMode}
+                        onClick={() =>
+                          sendWs({
+                            type: 'SET_HOUSE_RULES',
+                            houseRules: {
+                              ...room.houseRules,
+                              teamMode: !isTeamMode,
+                            },
+                          })
+                        }
+                      >
+                        <Users size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                        {t('v3.teamMode')}: {isTeamMode ? '2v2 ON' : 'OFF'}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Player Roster */}
                   <div className="av-roster-grid">
                     {room.players.map((p) => {
                       const burst = emoteNonces[p.playerId];
                       const isSelf = p.playerId === selfId;
+                      const canAssignTeam = isTeamMode && (isHost || isSelf);
                       return (
                         <div key={p.playerId} className="av-player-slot" data-self={isSelf}>
                           {burst && Date.now() - burst.nonce < 2500 && (
@@ -906,6 +1260,48 @@ export default function PartyRoomPage({
                           <div className="av-player-slot-name">
                             {p.nickname} {isSelf ? `(${t('room.youTag')})` : ''}
                           </div>
+                          {p.title && (
+                            <span className="av-title-pill" title={p.title}>
+                              <Sparkles size={10} />
+                              {p.title}
+                            </span>
+                          )}
+                          {isTeamMode && (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <button
+                                type="button"
+                                className="av-team-pill-a"
+                                data-active={p.team === 'A'}
+                                disabled={!canAssignTeam}
+                                aria-label={`${t('v3.teamA')} - ${p.nickname}`}
+                                onClick={() =>
+                                  sendWs({
+                                    type: 'SET_TEAM',
+                                    playerId: p.playerId,
+                                    team: p.team === 'A' ? null : 'A',
+                                  })
+                                }
+                              >
+                                A
+                              </button>
+                              <button
+                                type="button"
+                                className="av-team-pill-b"
+                                data-active={p.team === 'B'}
+                                disabled={!canAssignTeam}
+                                aria-label={`${t('v3.teamB')} - ${p.nickname}`}
+                                onClick={() =>
+                                  sendWs({
+                                    type: 'SET_TEAM',
+                                    playerId: p.playerId,
+                                    team: p.team === 'B' ? null : 'B',
+                                  })
+                                }
+                              >
+                                B
+                              </button>
+                            </div>
+                          )}
                           <div className="av-player-slot-badges">
                             {p.isHost && (
                               <span className="av-mini-pill av-mini-pill-amber">
@@ -1010,6 +1406,19 @@ export default function PartyRoomPage({
                               {room.visibility === 'public' ? <Lock size={14} /> : <Globe size={14} />}
                               {room.visibility === 'public' ? t('room.togglePrivate') : t('room.togglePublic')}
                             </ArcadeButton>
+                            {isTourneySupported && !room.tournament && (
+                              <ArcadeButton
+                                id="room-start-tourney-btn"
+                                variant="cyan"
+                                size="sm"
+                                disabled={totalTourneyParticipants < 3}
+                                title={totalTourneyParticipants < 3 ? t('v3.tourneyNeedPlayers') : undefined}
+                                onClick={() => sendWs({ type: 'START_TOURNAMENT' })}
+                              >
+                                <Trophy size={14} />
+                                {t('v3.startTournament')}
+                              </ArcadeButton>
+                            )}
                           </div>
                         ) : (
                           <span style={{ fontSize: '0.82rem', color: 'var(--av-text-muted)' }}>
@@ -1241,6 +1650,7 @@ export default function PartyRoomPage({
             type: 'UPDATE_PROFILE',
             nickname: sanitizeNickname(newNick, nickname),
             avatarConfig: JSON.stringify(newAvatar),
+            title: equippedTitle || undefined,
           });
         }}
       />

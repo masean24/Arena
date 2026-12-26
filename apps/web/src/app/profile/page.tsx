@@ -2,11 +2,28 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getGameById } from '@arenaverse/config';
+import {
+  evaluateAchievements,
+  evaluateDailyChallengeProgress,
+  getDailyChallenges,
+  getGameById,
+} from '@arenaverse/config';
 import { getRankTier } from '@arenaverse/db';
 import { getSupabaseBrowserClient } from '@arenaverse/db/client';
 import { ArcadeButton, Avatar } from '@arenaverse/ui';
-import { ArrowLeft, Gamepad2, History, ShieldCheck, Trophy, UserCog } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  Flame,
+  Gamepad2,
+  History,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+  UserCog,
+} from 'lucide-react';
 import { TopNav } from '@/components/TopNav';
 import { AvatarStudioModal } from '@/components/AvatarStudioModal';
 import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
@@ -15,6 +32,7 @@ import {
   getLocalMatchHistory,
   type LocalMatchRecord,
 } from '@/lib/history-store';
+import { getDailyStreak, getTournamentWins } from '@/lib/progression-store';
 import { useSession } from '@/lib/session';
 
 interface RatingSummary {
@@ -28,16 +46,34 @@ interface RatingSummary {
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { playerId, username, nickname, avatar, locale, tier, email, supabaseEnabled, t } = useSession();
+  const {
+    playerId,
+    username,
+    nickname,
+    avatar,
+    equippedTitle,
+    setEquippedTitle,
+    locale,
+    tier,
+    email,
+    supabaseEnabled,
+    t,
+  } = useSession();
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [records, setRecords] = useState<LocalMatchRecord[]>([]);
   const [ratings, setRatings] = useState<RatingSummary[]>([]);
+  const [streakDays, setStreakDays] = useState(0);
+  const [tournamentWins, setTournamentWins] = useState(0);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     const local = getLocalMatchHistory();
     setRecords(local);
+    setStreakDays(getDailyStreak().days);
+    setTournamentWins(getTournamentWins());
+    setHydrated(true);
 
     if (tier === 'user' && supabaseEnabled) {
       const supabase = getSupabaseBrowserClient();
@@ -101,6 +137,13 @@ export default function ProfilePage() {
 
   const stats = computeStats(records);
   const favGame = stats.favoriteGameId ? getGameById(stats.favoriteGameId) : undefined;
+  const dailyDateKey = new Date().toISOString().slice(0, 10);
+  const dailyProgress = hydrated
+    ? evaluateDailyChallengeProgress(getDailyChallenges(dailyDateKey), records, dailyDateKey)
+    : [];
+  const dailyDoneCount = dailyProgress.filter((d) => d.completed).length;
+  const achievements = evaluateAchievements(records, { streakDays, tournamentWins });
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
 
   const modeLabel = (mode: LocalMatchRecord['mode']) => {
     if (mode === 'ranked') return t('profilePage.modeRanked');
@@ -133,6 +176,12 @@ export default function ProfilePage() {
                 <span className={tier === 'user' ? 'av-mini-pill av-mini-pill-emerald' : 'av-mini-pill'}>
                   {tier === 'user' ? t('nav.accountUser') : t('nav.accountGuest')}
                 </span>
+                {equippedTitle && (
+                  <span className="av-title-pill" id="profile-equipped-title">
+                    <Sparkles size={11} />
+                    {equippedTitle}
+                  </span>
+                )}
               </div>
               {username && (
                 <div style={{ fontSize: '0.84rem', color: 'var(--av-cyan)', fontWeight: 700, marginTop: 2 }}>
@@ -185,6 +234,231 @@ export default function ProfilePage() {
             >
               {favGame ? favGame.title[locale] : '—'}
             </span>
+          </div>
+        </section>
+
+        {/* Daily Challenges & Streak */}
+        <section className="av-surface-card" style={{ marginBottom: 18 }} id="profile-daily-section">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+              marginBottom: 14,
+            }}
+          >
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--av-font-display)',
+                fontSize: '1.15rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <Flame size={19} color="#ff9f1c" />
+              {t('v3.dailyTitle')}
+            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="av-daily-streak-badge tabular" id="profile-streak-badge">
+                <Flame size={13} />
+                {t('v3.dailyStreak', { days: streakDays })}
+              </span>
+              <span className="av-daily-count-pill tabular">
+                {dailyDoneCount}/{dailyProgress.length || 3} {t('v3.dailyDone')}
+              </span>
+            </div>
+          </div>
+
+          <div className="av-daily-card-list">
+            {dailyProgress.map((item) => {
+              const pct = item.target > 0 ? Math.min(100, Math.round((item.progress / item.target) * 100)) : 0;
+              const featuredGame = item.challenge.gameId ? getGameById(item.challenge.gameId) : undefined;
+              const isFeaturedPlayable = featuredGame?.status === 'playable';
+
+              return (
+                <div key={item.id} className="av-daily-card" data-done={item.completed}>
+                  <div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        marginBottom: 5,
+                      }}
+                    >
+                      <strong style={{ fontSize: '0.92rem', lineHeight: 1.3 }}>
+                        {item.challenge.title[locale]}
+                      </strong>
+                      {item.completed ? (
+                        <CheckCircle2 size={17} color="#10d9a0" style={{ flexShrink: 0 }} />
+                      ) : (
+                        <span className="av-mini-pill av-mini-pill-amber tabular" style={{ flexShrink: 0 }}>
+                          +{item.challenge.rewardXp} XP
+                        </span>
+                      )}
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.79rem', color: 'var(--av-text-muted)', lineHeight: 1.4 }}>
+                      {item.challenge.description[locale]}
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '0.73rem',
+                          color: item.completed ? 'var(--av-emerald)' : 'var(--av-text-dim)',
+                          fontWeight: 700,
+                          marginBottom: 5,
+                        }}
+                        className="tabular"
+                      >
+                        <span>{item.completed ? t('v3.dailyDone') : `${item.progress}/${item.target}`}</span>
+                        <span>{pct}%</span>
+                      </div>
+                      <div className="av-progress-track">
+                        <div
+                          className="av-progress-fill"
+                          data-done={item.completed}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {!item.completed && (
+                      <ArcadeButton
+                        variant={isFeaturedPlayable ? 'primary' : 'secondary'}
+                        size="sm"
+                        onClick={() =>
+                          router.push(isFeaturedPlayable && featuredGame ? `/solo/${featuredGame.id}` : '/')
+                        }
+                      >
+                        <Gamepad2 size={14} />
+                        {t('v3.dailyPlay')}
+                      </ArcadeButton>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Achievements & Custom Titles */}
+        <section className="av-surface-card" style={{ marginBottom: 18 }} id="profile-achievements-section">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+              marginBottom: 14,
+            }}
+          >
+            <h2
+              style={{
+                margin: 0,
+                fontFamily: 'var(--av-font-display)',
+                fontSize: '1.15rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <Award size={19} color="#00c2ff" />
+              {t('v3.achievementsTitle')}
+            </h2>
+            <span className="av-mini-pill av-mini-pill-amber tabular">
+              {unlockedCount}/{achievements.length} {t('v3.unlocked')}
+            </span>
+          </div>
+
+          <div className="av-badge-grid">
+            {achievements.map((entry) => {
+              const titleText = entry.achievement.title[locale];
+              const isEquipped =
+                equippedTitle === entry.achievement.title.id ||
+                equippedTitle === entry.achievement.title.en;
+              const pct =
+                entry.target > 0 ? Math.min(100, Math.round((entry.progress / entry.target) * 100)) : 0;
+
+              return (
+                <article
+                  key={entry.id}
+                  id={`badge-card-${entry.id}`}
+                  className="av-badge-card"
+                  data-unlocked={entry.unlocked}
+                >
+                  <div className="av-badge-head">
+                    <span className="av-badge-icon" aria-hidden="true">
+                      {entry.achievement.icon}
+                    </span>
+                    <span
+                      className={
+                        entry.unlocked ? 'av-mini-pill av-mini-pill-emerald' : 'av-mini-pill'
+                      }
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    >
+                      {entry.unlocked ? <CheckCircle2 size={11} /> : <Lock size={10} />}
+                      {entry.unlocked ? t('v3.unlocked') : t('v3.locked')}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '0.9rem', fontFamily: 'var(--av-font-display)' }}>
+                      {entry.achievement.name[locale]}
+                    </div>
+                    <p
+                      style={{
+                        margin: '3px 0 0',
+                        fontSize: '0.76rem',
+                        color: 'var(--av-text-muted)',
+                        lineHeight: 1.38,
+                      }}
+                    >
+                      {entry.achievement.description[locale]}
+                    </p>
+                  </div>
+
+                  <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div className="av-progress-track">
+                      <div
+                        className="av-progress-fill"
+                        data-done={entry.unlocked}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span className="tabular" style={{ fontSize: '0.71rem', color: 'var(--av-text-dim)', fontWeight: 700 }}>
+                        {entry.progress}/{entry.target}
+                      </span>
+                      <span className="av-title-pill" title={titleText}>
+                        {titleText}
+                      </span>
+                    </div>
+
+                    {entry.unlocked && (
+                      <ArcadeButton
+                        id={`badge-equip-${entry.id}`}
+                        variant={isEquipped ? 'secondary' : 'primary'}
+                        size="sm"
+                        onClick={() => setEquippedTitle(isEquipped ? '' : titleText)}
+                      >
+                        {isEquipped ? t('v3.unequip') : t('v3.equipTitle')}
+                      </ArcadeButton>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
 

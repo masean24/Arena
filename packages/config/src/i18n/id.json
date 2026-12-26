@@ -284,6 +284,38 @@
     "roomCreateFailed": "Gagal membuat room. Pastikan server realtime aktif.",
     "rateLimited": "Terlalu cepat! Tunggu sebentar sebelum mengirim lagi."
   },
+  "v3": {
+    "dailyTitle": "Tantangan Harian",
+    "dailyStreak": "Streak {days} Hari",
+    "dailyDone": "Selesai",
+    "dailyPlay": "Main Sekarang",
+    "achievementsTitle": "Pencapaian & Gelar",
+    "unlocked": "Terbuka",
+    "locked": "Terkunci",
+    "equipTitle": "Pakai Gelar",
+    "equipped": "Dipakai",
+    "unequip": "Lepas Gelar",
+    "shareCard": "Bagikan Kartu Hasil",
+    "shareCardHint": "Simpan atau kirim ringkasan kemenanganmu ke teman!",
+    "shareCopied": "Kartu hasil berhasil disalin!",
+    "tournamentTitle": "Turnamen Sistem Gugur",
+    "startTournament": "Mulai Turnamen",
+    "nextMatch": "Match Berikutnya",
+    "stopTournament": "Hentikan Turnamen",
+    "champion": "Juara Turnamen",
+    "bye": "BYE",
+    "vs": "VS",
+    "tourneyNeedPlayers": "Turnamen membutuhkan 3–8 peserta di game 1v1.",
+    "teamMode": "Mode Tim",
+    "teamA": "Tim A",
+    "teamB": "Tim B",
+    "noTeam": "Tanpa Tim",
+    "teamWinner": "Tim {team} Menang!",
+    "predictPrompt": "Tebak pemenang match ini!",
+    "predicted": "Pilihanmu: {name}",
+    "cheerPrompt": "Kirim Sorakan",
+    "predictWinChat": "Tebakan tepat: {names}!"
+  },
   "footer": {
     "note": "Platform multi-game modular — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }

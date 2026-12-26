@@ -11,6 +11,10 @@ import { getSupabaseBrowserClient, isSupabaseConfigured } from '@arenaverse/db/c
 import type { AvatarConfig, GuestAuthResponse } from '@arenaverse/game-sdk';
 import { DEFAULT_AVATAR, parseAvatar, serializeAvatar } from '@arenaverse/ui';
 import { checkEdgeHealth, getRealtimeHttpUrl } from './realtime-client';
+import {
+  getEquippedTitle as readStoredTitle,
+  setEquippedTitle as writeStoredTitle,
+} from './progression-store';
 
 const STORAGE_KEY = 'arenaverse_profile_v1';
 
@@ -35,6 +39,7 @@ interface SessionContextValue {
   nickname: string;
   avatar: AvatarConfig;
   avatarSerialized: string;
+  equippedTitle: string;
   locale: SupportedLocale;
   token: string | null;
   tier: 'guest' | 'user';
@@ -42,6 +47,7 @@ interface SessionContextValue {
   supabaseEnabled: boolean;
   edge: EdgeStatus;
   setLocale: (locale: SupportedLocale) => void;
+  setEquippedTitle: (next: string) => void;
   updateProfile: (nickname: string, avatar: AvatarConfig) => Promise<void>;
   ensureToken: () => Promise<string>;
   signInWithMagicLink: (email: string) => Promise<{ ok: boolean; error?: string }>;
@@ -85,6 +91,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [username, setUsername] = useState<string | null>(null);
   const [nickname, setNickname] = useState('Player');
   const [avatar, setAvatar] = useState<AvatarConfig>(DEFAULT_AVATAR);
+  const [equippedTitle, setEquippedTitleState] = useState('');
   const [locale, setLocaleState] = useState<SupportedLocale>(BRAND.defaultLocale);
   const [token, setToken] = useState<string | null>(null);
   const [tier, setTier] = useState<'guest' | 'user'>('guest');
@@ -243,6 +250,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setPlayerId(loaded.playerId);
     setNickname(loaded.nickname);
     setAvatar(loaded.avatar);
+    setEquippedTitleState(readStoredTitle());
     setLocaleState(loaded.locale);
     if (loaded.token) setToken(loaded.token);
     setReady(true);
@@ -301,6 +309,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       unsubscribe?.();
     };
   }, [loadOrCreateSupabaseProfile, persist, refreshHealth]);
+
+  const setEquippedTitle = useCallback((next: string) => {
+    const clean = next.trim();
+    setEquippedTitleState(clean);
+    writeStoredTitle(clean);
+  }, []);
 
   const setLocale = useCallback(
     (nextLocale: SupportedLocale) => {
@@ -454,6 +468,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       nickname,
       avatar,
       avatarSerialized: serializeAvatar(avatar),
+      equippedTitle,
       locale,
       token,
       tier,
@@ -461,6 +476,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       supabaseEnabled,
       edge,
       setLocale,
+      setEquippedTitle,
       updateProfile,
       ensureToken,
       signInWithMagicLink,
@@ -474,11 +490,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       edge,
       email,
       ensureToken,
+      equippedTitle,
       locale,
       nickname,
       playerId,
       ready,
       refreshHealth,
+      setEquippedTitle,
       setLocale,
       signInWithGoogle,
       signInWithMagicLink,

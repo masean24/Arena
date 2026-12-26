@@ -284,6 +284,38 @@
     "roomCreateFailed": "Could not create room. Make sure the realtime worker is running.",
     "rateLimited": "Slow down! Wait a moment before sending again."
   },
+  "v3": {
+    "dailyTitle": "Daily Challenges",
+    "dailyStreak": "{days}-Day Streak",
+    "dailyDone": "Completed",
+    "dailyPlay": "Play Now",
+    "achievementsTitle": "Achievements & Titles",
+    "unlocked": "Unlocked",
+    "locked": "Locked",
+    "equipTitle": "Equip Title",
+    "equipped": "Equipped",
+    "unequip": "Unequip",
+    "shareCard": "Share Result Card",
+    "shareCardHint": "Save or send your match summary card to friends!",
+    "shareCopied": "Result card copied!",
+    "tournamentTitle": "Elimination Tournament",
+    "startTournament": "Start Tournament",
+    "nextMatch": "Next Match",
+    "stopTournament": "Stop Tournament",
+    "champion": "Tournament Champion",
+    "bye": "BYE",
+    "vs": "VS",
+    "tourneyNeedPlayers": "Tournaments require 3–8 participants in a 1v1 game.",
+    "teamMode": "Team Mode",
+    "teamA": "Team A",
+    "teamB": "Team B",
+    "noTeam": "No Team",
+    "teamWinner": "Team {team} Wins!",
+    "predictPrompt": "Predict who wins this match!",
+    "predicted": "Your pick: {name}",
+    "cheerPrompt": "Send a Cheer",
+    "predictWinChat": "Accurate prediction: {names}!"
+  },
   "footer": {
     "note": "Modular multi-game platform — Cloudflare Workers + Durable Objects, Next.js & Supabase."
   }

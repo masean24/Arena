@@ -49,6 +49,32 @@ export interface RoomPlayer {
   inVoice: boolean;
   voiceMuted: boolean;
   lastEmote?: { text: string; at: number };
+  team?: 'A' | 'B' | null;
+  title?: string;
+}
+
+export interface TournamentMatchSlot {
+  id: string;
+  playerAId: string | null;
+  playerANickname: string | null;
+  playerBId: string | null;
+  playerBNickname: string | null;
+  winnerId: string | null;
+  winnerNickname: string | null;
+  isBye?: boolean;
+  completed: boolean;
+}
+
+export interface TournamentState {
+  id: string;
+  gameId: string;
+  status: 'active' | 'finished';
+  rounds: TournamentMatchSlot[][];
+  currentRoundIndex: number;
+  currentMatchIndex: number;
+  championId: string | null;
+  championNickname: string | null;
+  participantIds: string[];
 }
 
 export interface RoomSpectator {
@@ -105,6 +131,8 @@ export interface RoomSnapshot {
   rankedCountdownEndsAt?: number | null;
   nextGameVotes?: Record<string, string>;
   rematchReadyIds?: string[];
+  tournament?: TournamentState | null;
+  spectatorPredictions?: Record<string, string>;
 }
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
@@ -141,6 +169,28 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     houseRules: z.record(z.union([z.boolean(), z.number(), z.string()])),
   }),
   z.object({
+    type: z.literal('SET_TEAM'),
+    playerId: z.string().min(1).max(64).optional(),
+    team: z.enum(['A', 'B']).nullable(),
+  }),
+  z.object({
+    type: z.literal('START_TOURNAMENT'),
+  }),
+  z.object({
+    type: z.literal('ADVANCE_TOURNAMENT'),
+  }),
+  z.object({
+    type: z.literal('STOP_TOURNAMENT'),
+  }),
+  z.object({
+    type: z.literal('SPECTATOR_PREDICT'),
+    targetPlayerId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('SPECTATOR_CHEER'),
+    kind: z.enum(['confetti', 'fire', 'clap', 'wow']),
+  }),
+  z.object({
     type: z.literal('ADD_BOT'),
     difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   }),
@@ -170,6 +220,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('UPDATE_PROFILE'),
     nickname: z.string().min(2).max(18),
     avatarConfig: z.string().min(2).max(400),
+    title: z.string().max(32).optional(),
   }),
   z.object({
     type: z.literal('VOICE_JOIN'),
@@ -224,6 +275,13 @@ export type ServerMessage =
       playerId: string;
       nickname: string;
       text: string;
+      at: number;
+    }
+  | {
+      type: 'SPECTATOR_CHEER_EVENT';
+      playerId: string;
+      nickname: string;
+      kind: 'confetti' | 'fire' | 'clap' | 'wow';
       at: number;
     }
   | {

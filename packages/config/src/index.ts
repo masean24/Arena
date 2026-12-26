@@ -1,3 +1,4 @@
+export * from './achievements';
 export * from './brand';
 export * from './games-catalog';
 export * from './game-guides';

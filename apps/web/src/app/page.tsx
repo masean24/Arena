@@ -6,7 +6,10 @@ import { motion } from 'framer-motion';
 import {
   BRAND,
   GAMES_CATALOG,
+  evaluateDailyChallengeProgress,
+  getDailyChallenges,
   getGameById,
+  type DailyChallengeProgress,
   type GameCategory,
 } from '@arenaverse/config';
 import type { PublicRoomSummary } from '@arenaverse/game-sdk';
@@ -14,7 +17,9 @@ import { ArcadeButton, GameCoverCard, sfx } from '@arenaverse/ui';
 import {
   ArrowRight,
   Bot,
+  CheckCircle2,
   Eye,
+  Flame,
   HelpCircle,
   Plus,
   RefreshCw,
@@ -29,6 +34,8 @@ import { AccountUpgradeModal } from '@/components/AccountUpgradeModal';
 import { HowToPlayModal } from '@/components/HowToPlayModal';
 import { LeaderboardPanel } from '@/components/LeaderboardPanel';
 import { FriendsPanel } from '@/components/FriendsPanel';
+import { getLocalMatchHistory } from '@/lib/history-store';
+import { getDailyStreak } from '@/lib/progression-store';
 import { useSession } from '@/lib/session';
 import { getRealtimeHttpUrl } from '@/lib/realtime-client';
 
@@ -52,6 +59,17 @@ export default function HomePage() {
   const [filterGame, setFilterGame] = useState('all');
   const [filterLocale, setFilterLocale] = useState('all');
   const [loadingRooms, setLoadingRooms] = useState(false);
+
+  // Daily Challenge & Streak Strip state (client-only for SSR safety)
+  const [dailyItems, setDailyItems] = useState<DailyChallengeProgress[]>([]);
+  const [streakDays, setStreakDays] = useState(0);
+
+  useEffect(() => {
+    const records = getLocalMatchHistory();
+    const dateKey = new Date().toISOString().slice(0, 10);
+    setDailyItems(evaluateDailyChallengeProgress(getDailyChallenges(dateKey), records, dateKey));
+    setStreakDays(getDailyStreak().days);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -297,6 +315,50 @@ export default function HomePage() {
                 </div>
               </motion.div>
             </section>
+
+            {dailyItems.length > 0 && (
+              <section className="av-daily-strip" id="lobby-daily-strip" aria-label={t('v3.dailyTitle')}>
+                <div className="av-daily-strip-meta">
+                  <span className="av-daily-streak-badge tabular">
+                    <Flame size={13} />
+                    {t('v3.dailyStreak', { days: streakDays })}
+                  </span>
+                  <span className="av-daily-count-pill tabular">
+                    {dailyItems.filter((d) => d.completed).length}/{dailyItems.length}
+                  </span>
+                </div>
+
+                <div className="av-daily-pills">
+                  {dailyItems.map((item) => {
+                    const featured = item.challenge.gameId ? getGameById(item.challenge.gameId) : undefined;
+                    const targetHref =
+                      featured?.status === 'playable' ? `/solo/${featured.id}` : '/profile';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="av-daily-pill"
+                        data-done={item.completed}
+                        onClick={() => {
+                          sfx.click();
+                          router.push(targetHref);
+                        }}
+                      >
+                        {item.completed ? (
+                          <CheckCircle2 size={14} color="#10d9a0" />
+                        ) : (
+                          <Flame size={13} color="#ff9f1c" />
+                        )}
+                        <span>{item.challenge.title[locale]}</span>
+                        <span className="tabular" style={{ opacity: 0.72, fontSize: '0.72rem' }}>
+                          {item.progress}/{item.target}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             <section className="av-section">
               <div className="av-section-head">

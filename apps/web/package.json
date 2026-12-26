@@ -23,6 +23,7 @@
     "@arenaverse/game-sdk": "workspace:*",
     "@arenaverse/game-trivia-arena": "workspace:*",
     "@arenaverse/game-undercover": "workspace:*",
+    "@arenaverse/tabletop-3d": "workspace:*",
     "@arenaverse/ui": "workspace:*",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
