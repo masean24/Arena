@@ -39,8 +39,8 @@ describe('@arenaverse/config', () => {
   });
 
   it('defines catalog capacities accurately for Party vs Public rooms', () => {
-    expect(GAMES_CATALOG.length).toBe(15);
-    expect(GAMES_CATALOG.filter((g) => g.status === 'playable').length).toBe(15);
+    expect(GAMES_CATALOG.length).toBe(18);
+    expect(GAMES_CATALOG.filter((g) => g.status === 'playable').length).toBe(18);
     expect(GAMES_CATALOG.filter((g) => g.rankedEnabled).length).toBe(11);
     expect(getMaxPlayersForRoom('ludo-classic', 'private')).toBe(4);
     expect(getMaxPlayersForRoom('connect-four', 'private')).toBe(2);
@@ -50,6 +50,9 @@ describe('@arenaverse/config', () => {
     expect(getMaxPlayersForRoom('domino-gaple', 'private')).toBe(4);
     expect(getMaxPlayersForRoom('karambol-3d', 'private')).toBe(4);
     expect(getMaxPlayersForRoom('capsa-banting', 'private')).toBe(4);
+    expect(getMaxPlayersForRoom('werewolf-mini', 'private')).toBe(10);
+    expect(getMaxPlayersForRoom('codenames', 'private')).toBe(8);
+    expect(getMaxPlayersForRoom('sambung-kata', 'private')).toBe(8);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'private')).toBe(8);
     expect(getMaxPlayersForRoom('knockout-arena-3d', 'public')).toBe(12);
   });

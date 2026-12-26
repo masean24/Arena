@@ -13,6 +13,9 @@ import { airHockey3dGame } from '@arenaverse/game-air-hockey-3d';
 import { dominoGapleGame } from '@arenaverse/game-domino-gaple';
 import { congklakGame } from '@arenaverse/game-congklak';
 import { karambol3dGame } from '@arenaverse/game-karambol-3d';
+import { werewolfMiniGame } from '@arenaverse/game-werewolf-mini';
+import { sambungKataGame } from '@arenaverse/game-sambung-kata';
+import { codenamesGame } from '@arenaverse/game-codenames';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyGameDefinition = GameDefinition<any, any, any>;
@@ -33,6 +36,9 @@ export const GAME_REGISTRY: Record<string, AnyGameDefinition> = {
   'domino-gaple': dominoGapleGame,
   congklak: congklakGame,
   'karambol-3d': karambol3dGame,
+  'werewolf-mini': werewolfMiniGame,
+  'sambung-kata': sambungKataGame,
+  codenames: codenamesGame,
 };
 
 export function getRegisteredGame(gameId: string): AnyGameDefinition | null {

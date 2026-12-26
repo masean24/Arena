@@ -14,6 +14,7 @@
     "@arenaverse/game-air-hockey-3d": "workspace:*",
     "@arenaverse/game-capsa-banting": "workspace:*",
     "@arenaverse/game-chess-classic": "workspace:*",
+    "@arenaverse/game-codenames": "workspace:*",
     "@arenaverse/game-color-clash": "workspace:*",
     "@arenaverse/game-congklak": "workspace:*",
     "@arenaverse/game-connect-four": "workspace:*",
@@ -23,9 +24,11 @@
     "@arenaverse/game-knockout-arena-3d": "workspace:*",
     "@arenaverse/game-ludo-classic": "workspace:*",
     "@arenaverse/game-mini-golf-3d": "workspace:*",
+    "@arenaverse/game-sambung-kata": "workspace:*",
     "@arenaverse/game-sdk": "workspace:*",
     "@arenaverse/game-trivia-arena": "workspace:*",
     "@arenaverse/game-undercover": "workspace:*",
+    "@arenaverse/game-werewolf-mini": "workspace:*",
     "zod": "^3.25.0"
   },
   "devDependencies": {

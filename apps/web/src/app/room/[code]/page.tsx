@@ -1215,6 +1215,35 @@ export default function PartyRoomPage({
                     </div>
                   )}
 
+                  {room.gameId === 'sambung-kata' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      {([
+                        { id: 1, idLabel: '1 Huruf Akhir', enLabel: 'Last 1 Letter' },
+                        { id: 2, idLabel: '2 Huruf Akhir (Sulit)', enLabel: 'Last 2 Letters (Hard)' },
+                      ] as const).map((ml) => {
+                        const activeMl = room.houseRules?.matchLetters === 2 ? 2 : 1;
+                        return (
+                          <button
+                            key={ml.id}
+                            id={`rule-sk-${ml.id}`}
+                            type="button"
+                            disabled={!isHost}
+                            className="av-chip"
+                            data-active={activeMl === ml.id}
+                            onClick={() =>
+                              sendWs({
+                                type: 'SET_HOUSE_RULES',
+                                houseRules: { ...room.houseRules, matchLetters: ml.id },
+                              })
+                            }
+                          >
+                            {locale === 'en' ? ml.enLabel : ml.idLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* 2v2 Team Mode Toggle (for supported non-ranked games) */}
                   {isTeamSupported && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

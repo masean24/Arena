@@ -22,7 +22,17 @@ import { recordDailyActivity } from '@/lib/progression-store';
 import { shareOrDownloadMatchCard } from '@/lib/share-card';
 import { useSession } from '@/lib/session';
 
-const BOT_NAMES = ['Budi Bot', 'Sari AI', 'Raka CPU', 'Tika Bot', 'Dimas AI'];
+const BOT_NAMES = [
+  'Budi Bot',
+  'Sari AI',
+  'Raka CPU',
+  'Tika Bot',
+  'Dimas AI',
+  'Lina Bot',
+  'Aji CPU',
+  'Nadia AI',
+  'Fajar Bot',
+];
 
 function makeBotAvatar(i: number): string {
   const colors = ['#FF4D6D', '#FF9F1C', '#10D9A0', '#00C2FF', '#FACC15'];
@@ -49,7 +59,7 @@ export default function UniversalSoloPage({
 
   const catalog = getGameById(gameId);
   const def = getClientGameDefinition(gameId);
-  const maxBots = Math.max(1, Math.min(5, (def?.maxPlayers ?? 4) - 1));
+  const maxBots = Math.max(1, Math.min(9, (def?.maxPlayers ?? 4) - 1));
   const minBots = Math.max(1, (def?.minPlayers ?? 2) - 1);
 
   const [difficulty, setDifficulty] = useState<BotDifficulty>('medium');
@@ -60,6 +70,9 @@ export default function UniversalSoloPage({
     variant: 'connect4',
     category: 'all',
     timeControl: 'blitz',
+    teamMode: false,
+    matchLetters: 1,
+    humanRole: 'operative',
   });
   const [view, setView] = useState<{ phase?: string; outcome?: GameOutcome | null } | null>(null);
   const stateRef = useRef<unknown | null>(null);
@@ -402,6 +415,72 @@ export default function UniversalSoloPage({
                             onClick={() => setHouseRules((prev) => ({ ...prev, timeControl: tc.id }))}
                           >
                             {tc.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'domino-gaple' && botCount === 3 && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Team Mode' : 'Mode Tim'}</label>
+                      <div className="av-filter-bar">
+                        <button
+                          type="button"
+                          id="solo-rule-gaple-team"
+                          className="av-chip"
+                          data-active={houseRules.teamMode === true}
+                          onClick={() =>
+                            setHouseRules((prev) => ({ ...prev, teamMode: prev.teamMode !== true }))
+                          }
+                        >
+                          {locale === 'en' ? '2v2 Pairs' : 'Pasangan 2v2'}:{' '}
+                          {houseRules.teamMode === true ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'sambung-kata' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Chain Rule' : 'Aturan Huruf'}</label>
+                      <div className="av-filter-bar">
+                        {([
+                          { id: 1, idLabel: '1 Huruf Akhir', enLabel: 'Last 1 Letter' },
+                          { id: 2, idLabel: '2 Huruf Akhir (Sulit)', enLabel: 'Last 2 Letters (Hard)' },
+                        ] as const).map((ml) => (
+                          <button
+                            key={ml.id}
+                            type="button"
+                            id={`solo-rule-sk-${ml.id}`}
+                            className="av-chip"
+                            data-active={(houseRules.matchLetters === 2 ? 2 : 1) === ml.id}
+                            onClick={() => setHouseRules((prev) => ({ ...prev, matchLetters: ml.id }))}
+                          >
+                            {locale === 'en' ? ml.enLabel : ml.idLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {gameId === 'codenames' && (
+                    <div className="av-field" style={{ marginBottom: 0 }}>
+                      <label>{locale === 'en' ? 'Your Role' : 'Peran Kamu'}</label>
+                      <div className="av-filter-bar">
+                        {([
+                          { id: 'operative', idLabel: 'Agen (Penebak)', enLabel: 'Operative (Guesser)' },
+                          { id: 'spymaster', idLabel: 'Spymaster (Pemberi Sandi)', enLabel: 'Spymaster (Clue Giver)' },
+                        ] as const).map((role) => (
+                          <button
+                            key={role.id}
+                            type="button"
+                            id={`solo-rule-codenames-${role.id}`}
+                            className="av-chip"
+                            data-active={(houseRules.humanRole ?? 'operative') === role.id}
+                            onClick={() => setHouseRules((prev) => ({ ...prev, humanRole: role.id }))}
+                          >
+                            {locale === 'en' ? role.enLabel : role.idLabel}
                           </button>
                         ))}
                       </div>

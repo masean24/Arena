@@ -17,6 +17,9 @@ import type { AirHockeyPlayerView } from '@arenaverse/game-air-hockey-3d';
 import type { DominoGaplePlayerView } from '@arenaverse/game-domino-gaple';
 import type { CongklakPlayerView } from '@arenaverse/game-congklak';
 import type { KarambolPlayerView } from '@arenaverse/game-karambol-3d';
+import type { WerewolfPlayerView } from '@arenaverse/game-werewolf-mini';
+import type { SambungKataPlayerView } from '@arenaverse/game-sambung-kata';
+import type { CodenamesPlayerView } from '@arenaverse/game-codenames';
 import { ReflexBlitzBoard } from './ReflexBlitzBoard';
 
 const ColorClashStage = dynamic(
@@ -87,6 +90,21 @@ const CongklakStage = dynamic(
 const Karambol3DStage = dynamic(
   () => import('@arenaverse/game-karambol-3d/client').then((m) => m.Karambol3DStage),
   { ssr: false, loading: () => <div className="av-empty-box">Loading Karambol 3D...</div> },
+);
+
+const WerewolfMiniStage = dynamic(
+  () => import('@arenaverse/game-werewolf-mini/client').then((m) => m.WerewolfMiniStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Werewolf Mini...</div> },
+);
+
+const SambungKataStage = dynamic(
+  () => import('@arenaverse/game-sambung-kata/client').then((m) => m.SambungKataStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Sambung Kata...</div> },
+);
+
+const CodenamesStage = dynamic(
+  () => import('@arenaverse/game-codenames/client').then((m) => m.CodenamesStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Codenames...</div> },
 );
 
 export interface GameStageRendererProps {
@@ -314,6 +332,48 @@ export function GameStageRenderer({
     return (
       <Karambol3DStage
         view={view as KarambolPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'werewolf-mini') {
+    return (
+      <WerewolfMiniStage
+        view={view as WerewolfPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'sambung-kata') {
+    return (
+      <SambungKataStage
+        view={view as SambungKataPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'codenames') {
+    return (
+      <CodenamesStage
+        view={view as CodenamesPlayerView}
         locale={locale}
         isSpectator={isSpectator}
         onAction={(a) => onAction(a as unknown as Record<string, unknown>)}

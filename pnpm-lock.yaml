@@ -202,6 +202,9 @@ importers:
       '@arenaverse/game-chess-classic':
         specifier: workspace:*
         version: link:../../packages/games/chess-classic
+      '@arenaverse/game-codenames':
+        specifier: workspace:*
+        version: link:../../packages/games/codenames
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
@@ -229,6 +232,9 @@ importers:
       '@arenaverse/game-mini-golf-3d':
         specifier: workspace:*
         version: link:../../packages/games/mini-golf-3d
+      '@arenaverse/game-sambung-kata':
+        specifier: workspace:*
+        version: link:../../packages/games/sambung-kata
       '@arenaverse/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -238,6 +244,9 @@ importers:
       '@arenaverse/game-undercover':
         specifier: workspace:*
         version: link:../../packages/games/undercover
+      '@arenaverse/game-werewolf-mini':
+        specifier: workspace:*
+        version: link:../../packages/games/werewolf-mini
       zod:
         specifier: ^3.25.0
         version: 3.25.76
@@ -269,6 +278,9 @@ importers:
       '@arenaverse/game-chess-classic':
         specifier: workspace:*
         version: link:../../packages/games/chess-classic
+      '@arenaverse/game-codenames':
+        specifier: workspace:*
+        version: link:../../packages/games/codenames
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
@@ -296,6 +308,9 @@ importers:
       '@arenaverse/game-mini-golf-3d':
         specifier: workspace:*
         version: link:../../packages/games/mini-golf-3d
+      '@arenaverse/game-sambung-kata':
+        specifier: workspace:*
+        version: link:../../packages/games/sambung-kata
       '@arenaverse/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -305,6 +320,9 @@ importers:
       '@arenaverse/game-undercover':
         specifier: workspace:*
         version: link:../../packages/games/undercover
+      '@arenaverse/game-werewolf-mini':
+        specifier: workspace:*
+        version: link:../../packages/games/werewolf-mini
       '@arenaverse/tabletop-3d':
         specifier: workspace:*
         version: link:../../packages/tabletop-3d
@@ -500,6 +518,34 @@ importers:
       three:
         specifier: ^0.188.0
         version: 0.188.0
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/codenames:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
       typescript:
         specifier: ^5.8.3
         version: 5.9.3
@@ -867,6 +913,37 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  packages/games/sambung-kata:
+    dependencies:
+      '@arenaverse/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
   packages/games/trivia-arena:
     dependencies:
       '@arenaverse/config':
@@ -899,6 +976,34 @@ importers:
         version: 5.9.3
 
   packages/games/undercover:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/werewolf-mini:
     dependencies:
       '@arenaverse/game-sdk':
         specifier: workspace:*

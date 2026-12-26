@@ -21,6 +21,9 @@ const nextConfig: NextConfig = {
     '@arenaverse/game-domino-gaple',
     '@arenaverse/game-congklak',
     '@arenaverse/game-karambol-3d',
+    '@arenaverse/game-werewolf-mini',
+    '@arenaverse/game-sambung-kata',
+    '@arenaverse/game-codenames',
   ],
   images: {
     unoptimized: true,
