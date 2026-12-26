@@ -34,13 +34,27 @@ const BOT_NAMES = [
   'Fajar Bot',
 ];
 
+const IMMERSIVE_3D_GAMES = new Set([
+  'chess-classic',
+  'ludo-classic',
+  'connect-four',
+  'color-clash',
+  'capsa-banting',
+  'domino-gaple',
+  'congklak',
+  'karambol-3d',
+  'mini-golf-3d',
+  'air-hockey-3d',
+  'knockout-arena-3d',
+]);
+
 function makeBotAvatar(i: number): string {
-  const colors = ['#FF4D6D', '#FF9F1C', '#10D9A0', '#00C2FF', '#FACC15'];
+  const colors = ['#E5534B', '#E2B45A', '#1EA876', '#3CB8B0', '#D99B43'];
   return JSON.stringify({
     shellColor: colors[i % colors.length],
     visorStyle: i % 2 === 0 ? 'shades' : 'dots',
     accessory: i === 0 ? 'antenna' : 'headphones',
-    backdrop: '#1E293B',
+    backdrop: '#241A13',
   });
 }
 
@@ -231,18 +245,35 @@ export default function UniversalSoloPage({
   };
 
   const botCounts = Array.from({ length: maxBots - minBots + 1 }, (_, i) => minBots + i);
+  const isImmersive3D = Boolean(view && IMMERSIVE_3D_GAMES.has(gameId));
 
   return (
     <div className="av-shell">
       <TopNav showTabs={false} onOpenProfile={() => setProfileOpen(true)} />
 
-      <main className="av-container" style={{ maxWidth: 920, padding: '24px 16px 48px', width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
+      <main
+        className="av-container"
+        style={
+          isImmersive3D
+            ? { maxWidth: 1380, padding: '12px 14px 28px', width: '100%' }
+            : { maxWidth: 920, padding: '24px 16px 48px', width: '100%' }
+        }
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: isImmersive3D ? 8 : 10,
+            marginBottom: isImmersive3D ? 10 : 18,
+          }}
+        >
           <ArcadeButton variant="ghost" size="sm" onClick={() => router.push('/')}>
             <ArrowLeft size={16} />
             {t('blitz.backLobby')}
           </ArcadeButton>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isImmersive3D ? 6 : 8, flexWrap: 'wrap' }}>
             <ArcadeButton id="solo-guide-btn" variant="secondary" size="sm" onClick={() => setGuideOpen(true)}>
               <HelpCircle size={14} />
               {t('guide.button')}
@@ -266,11 +297,38 @@ export default function UniversalSoloPage({
               </ArcadeButton>
             )}
             <span className="av-badge av-badge-live">
-              <Bot size={13} /> Offline Solo Mode
+              <Bot size={13} /> {isImmersive3D ? 'Solo' : 'Offline Solo Mode'}
             </span>
           </div>
         </div>
 
+        {isImmersive3D && def && catalog ? (
+          <div className="av-solo-theater">
+            <GameStageRenderer
+              gameId={gameId}
+              view={view!}
+              locale={locale}
+              onAction={handleAction}
+              onReplay={startGame}
+              onExit={() => router.push('/')}
+              exitLabel={t('blitz.backLobby')}
+            />
+            {view?.phase === 'finished' && view?.outcome && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
+                <ArcadeButton
+                  id="solo-share-card-footer-btn"
+                  variant="emerald"
+                  size="md"
+                  disabled={sharing}
+                  onClick={handleShareScorecard}
+                >
+                  <Share2 size={16} />
+                  {locale === 'id' ? 'Bagikan Hasil (PNG)' : 'Share Result (PNG)'}
+                </ArcadeButton>
+              </div>
+            )}
+          </div>
+        ) : (
         <section className="av-stage-panel">
           {!def || !catalog ? (
             <div className="av-empty-box">
@@ -528,6 +586,7 @@ export default function UniversalSoloPage({
             </>
           )}
         </section>
+        )}
       </main>
 
       <AvatarStudioModal open={profileOpen} onClose={() => setProfileOpen(false)} />

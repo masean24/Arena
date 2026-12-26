@@ -1,47 +1,47 @@
 :root {
-  /* Obsidian-Slate Tactile Surfaces */
-  --av-bg: #0a0e17;
-  --av-bg-elevated: #0f1523;
-  --av-surface: #141c2e;
-  --av-surface-2: #1a243a;
-  --av-surface-3: #22304c;
+  /* Warm Board Game Café Espresso Surfaces */
+  --av-bg: #120D0A;
+  --av-bg-elevated: #18110D;
+  --av-surface: #1E1611;
+  --av-surface-2: #271D17;
+  --av-surface-3: #33261E;
 
-  /* Crisp Hairlines */
-  --av-border: rgba(255, 255, 255, 0.08);
-  --av-border-strong: rgba(255, 255, 255, 0.14);
+  /* Antique Brushed Brass Hairlines */
+  --av-border: rgba(226, 180, 90, 0.14);
+  --av-border-strong: rgba(226, 180, 90, 0.28);
 
-  /* Text Hierarchy */
-  --av-text: #f3f6fc;
-  --av-text-muted: #98a6c0;
-  --av-text-dim: #667594;
+  /* Warm Cream Ink Hierarchy */
+  --av-text: #F7EFE4;
+  --av-text-muted: #C8B7A2;
+  --av-text-dim: #8D7A66;
 
-  /* Brand & Arcade Accents (Zero purple-on-dark cliché) */
-  --av-amber: #ff9f1c;
-  --av-amber-deep: #b86b00;
-  --av-amber-soft: rgba(255, 159, 28, 0.14);
+  /* Brass, Billiard Felt, Verdigris & Terracotta Accents */
+  --av-amber: #E2B45A;
+  --av-amber-deep: #9E7322;
+  --av-amber-soft: rgba(226, 180, 90, 0.16);
 
-  --av-cyan: #00c2ff;
-  --av-cyan-deep: #007ea8;
-  --av-cyan-soft: rgba(0, 194, 255, 0.14);
+  --av-emerald: #1EA876;
+  --av-emerald-deep: #0F6A4A;
+  --av-emerald-soft: rgba(30, 168, 118, 0.16);
 
-  --av-emerald: #10d9a0;
-  --av-emerald-deep: #088f69;
-  --av-emerald-soft: rgba(16, 217, 160, 0.14);
+  --av-cyan: #3CB8B0;
+  --av-cyan-deep: #217C76;
+  --av-cyan-soft: rgba(60, 184, 176, 0.16);
 
-  --av-coral: #ff4d6d;
-  --av-coral-deep: #b3233e;
-  --av-coral-soft: rgba(255, 77, 109, 0.14);
+  --av-coral: #E5534B;
+  --av-coral-deep: #A02E28;
+  --av-coral-soft: rgba(229, 83, 75, 0.16);
 
-  /* Shape & Depth */
+  /* Shape & Warm Espresso Depth */
   --av-radius-sm: 10px;
   --av-radius-md: 14px;
   --av-radius-lg: 20px;
   --av-radius-xl: 24px;
-  --av-shadow-card: 0 14px 34px rgba(2, 6, 16, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --av-shadow-pop: 0 22px 60px rgba(0, 0, 0, 0.65);
+  --av-shadow-card: 0 14px 36px rgba(5, 3, 2, 0.58), inset 0 1px 0 rgba(247, 239, 228, 0.06);
+  --av-shadow-pop: 0 24px 64px rgba(5, 3, 2, 0.72), inset 0 1px 0 rgba(226, 180, 90, 0.1);
 
-  /* Typography */
-  --av-font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+  /* Editorial Typography */
+  --av-font-display: 'Fraunces', Georgia, serif;
   --av-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --av-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 

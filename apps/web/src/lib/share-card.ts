@@ -56,18 +56,18 @@ function drawCrown(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: 
   ctx.closePath();
 
   const crownGrad = ctx.createLinearGradient(cx, cy - h * 0.6, cx, cy + h * 0.5);
-  crownGrad.addColorStop(0, '#ffe27a');
-  crownGrad.addColorStop(0.55, '#ff9f1c');
-  crownGrad.addColorStop(1, '#d97706');
+  crownGrad.addColorStop(0, '#F5DAA0');
+  crownGrad.addColorStop(0.55, '#E2B45A');
+  crownGrad.addColorStop(1, '#9E7322');
   ctx.fillStyle = crownGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.strokeStyle = 'rgba(247, 239, 228, 0.55)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   // Base bar
   drawRoundedRect(ctx, cx - half, cy + h * 0.5, size, 6, 3);
-  ctx.fillStyle = '#ffbe4d';
+  ctx.fillStyle = '#F0CB7B';
   ctx.fill();
   ctx.restore();
 }
@@ -83,40 +83,40 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    const displayFont = "'Outfit', system-ui, -apple-system, sans-serif";
+    const displayFont = "'Fraunces', Georgia, serif";
     const bodyFont = "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
     const isId = payload.locale === 'id';
 
-    // 1. Deep midnight radial backdrop (#0a0e17 -> #142038)
-    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.28, 60, W * 0.5, H * 0.5, W * 0.78);
-    bgGrad.addColorStop(0, '#142038');
-    bgGrad.addColorStop(0.58, '#0d1424');
-    bgGrad.addColorStop(1, '#0a0e17');
+    // 1. Warm espresso wood radial backdrop (#140E0A -> #2A1D14)
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.24, 60, W * 0.5, H * 0.5, W * 0.78);
+    bgGrad.addColorStop(0, '#2A1D14');
+    bgGrad.addColorStop(0.56, '#1C130D');
+    bgGrad.addColorStop(1, '#140E0A');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle arcade accent glows (zero grid/mesh clutter)
-    const amberGlow = ctx.createRadialGradient(140, 120, 10, 140, 120, 420);
-    amberGlow.addColorStop(0, 'rgba(255, 159, 28, 0.22)');
-    amberGlow.addColorStop(1, 'rgba(255, 159, 28, 0)');
-    ctx.fillStyle = amberGlow;
+    // Warm café pendant & billiard felt glows
+    const brassGlow = ctx.createRadialGradient(180, 120, 10, 180, 120, 460);
+    brassGlow.addColorStop(0, 'rgba(226, 180, 90, 0.22)');
+    brassGlow.addColorStop(1, 'rgba(226, 180, 90, 0)');
+    ctx.fillStyle = brassGlow;
     ctx.fillRect(0, 0, W, H);
 
-    const cyanGlow = ctx.createRadialGradient(W - 140, H - 140, 10, W - 140, H - 140, 460);
-    cyanGlow.addColorStop(0, 'rgba(0, 194, 255, 0.20)');
-    cyanGlow.addColorStop(1, 'rgba(0, 194, 255, 0)');
-    ctx.fillStyle = cyanGlow;
+    const feltGlow = ctx.createRadialGradient(W - 140, H - 140, 10, W - 140, H - 140, 460);
+    feltGlow.addColorStop(0, 'rgba(30, 168, 118, 0.18)');
+    feltGlow.addColorStop(1, 'rgba(30, 168, 118, 0)');
+    ctx.fillStyle = feltGlow;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Glowing amber/cyan rim border
+    // 2. Antique brass & billiard emerald rim border
     const borderGrad = ctx.createLinearGradient(0, 0, W, H);
-    borderGrad.addColorStop(0, '#ff9f1c');
-    borderGrad.addColorStop(0.5, '#00c2ff');
-    borderGrad.addColorStop(1, '#10d9a0');
+    borderGrad.addColorStop(0, '#F0CB7B');
+    borderGrad.addColorStop(0.52, '#E2B45A');
+    borderGrad.addColorStop(1, '#1EA876');
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 194, 255, 0.35)';
-    ctx.shadowBlur = 28;
+    ctx.shadowColor = 'rgba(226, 180, 90, 0.28)';
+    ctx.shadowBlur = 26;
     drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 42);
     ctx.lineWidth = 4;
     ctx.strokeStyle = borderGrad;
@@ -124,10 +124,10 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
     ctx.restore();
 
     drawRoundedRect(ctx, 44, 44, W - 88, H - 88, 34);
-    ctx.fillStyle = 'rgba(15, 22, 38, 0.55)';
+    ctx.fillStyle = 'rgba(24, 17, 13, 0.58)';
     ctx.fill();
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.strokeStyle = 'rgba(226, 180, 90, 0.18)';
     ctx.stroke();
 
     // 3. Header: ArenaVerse wordmark + mode pill
@@ -135,46 +135,46 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
     const logoY = 88;
     drawRoundedRect(ctx, logoX, logoY, 54, 54, 15);
     const logoGrad = ctx.createLinearGradient(logoX, logoY, logoX + 54, logoY + 54);
-    logoGrad.addColorStop(0, '#ff9f1c');
-    logoGrad.addColorStop(1, '#ff6b00');
+    logoGrad.addColorStop(0, '#F0CB7B');
+    logoGrad.addColorStop(1, '#B9842C');
     ctx.fillStyle = logoGrad;
     ctx.fill();
 
     // Geometric "A" glyph
-    ctx.fillStyle = '#141008';
-    ctx.font = `900 32px ${displayFont}`;
+    ctx.fillStyle = '#1A120B';
+    ctx.font = `800 32px ${displayFont}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('A', logoX + 27, logoY + 29);
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#f3f6fc';
+    ctx.fillStyle = '#F7EFE4';
     ctx.font = `800 38px ${displayFont}`;
     ctx.fillText('ArenaVerse', logoX + 70, logoY + 29);
 
     // Mode pill on right
     const modeText = payload.modeLabel.toUpperCase();
-    ctx.font = `800 20px ${displayFont}`;
+    ctx.font = `700 18px ${bodyFont}`;
     const modeW = Math.max(120, ctx.measureText(modeText).width + 44);
     const modeX = W - 86 - modeW;
     drawRoundedRect(ctx, modeX, logoY + 6, modeW, 42, 21);
-    ctx.fillStyle = 'rgba(0, 194, 255, 0.16)';
+    ctx.fillStyle = 'rgba(30, 168, 118, 0.18)';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(0, 194, 255, 0.5)';
+    ctx.strokeStyle = 'rgba(30, 168, 118, 0.55)';
     ctx.stroke();
-    ctx.fillStyle = '#6ce2ff';
+    ctx.fillStyle = '#7CE0B9';
     ctx.textAlign = 'center';
     ctx.fillText(modeText, modeX + modeW / 2, logoY + 28);
 
     // 4. Game Title
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#98a6c0';
-    ctx.font = `700 22px ${bodyFont}`;
+    ctx.fillStyle = '#C8B7A2';
+    ctx.font = `700 21px ${bodyFont}`;
     ctx.fillText(isId ? 'HASIL PERTANDINGAN' : 'MATCH SCORECARD', W / 2, 198);
 
-    ctx.fillStyle = '#f3f6fc';
-    ctx.font = `900 58px ${displayFont}`;
+    ctx.fillStyle = '#F7EFE4';
+    ctx.font = `800 58px ${displayFont}`;
     ctx.fillText(truncateText(ctx, payload.gameTitle, W - 180), W / 2, 258);
 
     // 5. Crown + Winner spotlight
@@ -190,31 +190,31 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
     const winBoxH = 148;
     drawRoundedRect(ctx, winBoxX, winBoxY, winBoxW, winBoxH, 26);
     const winGrad = ctx.createLinearGradient(winBoxX, winBoxY, winBoxX + winBoxW, winBoxY + winBoxH);
-    winGrad.addColorStop(0, 'rgba(255, 159, 28, 0.22)');
-    winGrad.addColorStop(1, 'rgba(255, 107, 0, 0.08)');
+    winGrad.addColorStop(0, 'rgba(226, 180, 90, 0.22)');
+    winGrad.addColorStop(1, 'rgba(158, 115, 34, 0.08)');
     ctx.fillStyle = winGrad;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255, 159, 28, 0.65)';
+    ctx.strokeStyle = 'rgba(226, 180, 90, 0.62)';
     ctx.stroke();
 
     drawCrown(ctx, W / 2, winBoxY + 46, 54);
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd27d';
-    ctx.font = `800 18px ${displayFont}`;
+    ctx.fillStyle = '#F0CB7B';
+    ctx.font = `700 18px ${bodyFont}`;
     ctx.fillText(isId ? 'JUARA MATCH' : 'MATCH CHAMPION', W / 2, winBoxY + 90);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 38px ${displayFont}`;
+    ctx.fillStyle = '#F7EFE4';
+    ctx.font = `800 38px ${displayFont}`;
     ctx.fillText(truncateText(ctx, winner.nickname, winBoxW - 60), W / 2, winBoxY + 125);
 
     // 6. Player badge + rank / score / title
     const meBoxY = 486;
     const meBoxH = 122;
     drawRoundedRect(ctx, 86, meBoxY, W - 172, meBoxH, 24);
-    ctx.fillStyle = 'rgba(20, 28, 46, 0.92)';
+    ctx.fillStyle = 'rgba(30, 22, 17, 0.94)';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(0, 194, 255, 0.42)';
+    ctx.strokeStyle = 'rgba(226, 180, 90, 0.36)';
     ctx.stroke();
 
     // Left: Rank badge circle
@@ -222,40 +222,40 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
     const rankCy = meBoxY + meBoxH / 2;
     ctx.beginPath();
     ctx.arc(rankCx, rankCy, 40, 0, Math.PI * 2);
-    ctx.fillStyle = payload.rank === 1 ? '#ff9f1c' : payload.rank === 2 ? '#00c2ff' : '#22304c';
+    ctx.fillStyle = payload.rank === 1 ? '#E2B45A' : payload.rank === 2 ? '#1EA876' : '#33261E';
     ctx.fill();
-    ctx.fillStyle = payload.rank <= 2 ? '#0a0e17' : '#f3f6fc';
-    ctx.font = `900 30px ${displayFont}`;
+    ctx.fillStyle = payload.rank <= 2 ? '#140E0A' : '#F7EFE4';
+    ctx.font = `800 30px ${displayFont}`;
     ctx.textAlign = 'center';
     ctx.fillText(`#${payload.rank}`, rankCx, rankCy + 2);
 
     // Center: Player Name + optional title
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#f3f6fc';
-    ctx.font = `800 32px ${displayFont}`;
+    ctx.fillStyle = '#F7EFE4';
+    ctx.font = `700 32px ${displayFont}`;
     const nameY = payload.playerTitle ? meBoxY + 46 : meBoxY + 62;
     ctx.fillText(truncateText(ctx, payload.playerName, 440), 214, nameY);
 
     if (payload.playerTitle) {
       const titleText = payload.playerTitle.toUpperCase();
-      ctx.font = `800 17px ${displayFont}`;
+      ctx.font = `700 16px ${bodyFont}`;
       const tw = Math.min(360, ctx.measureText(titleText).width + 26);
       drawRoundedRect(ctx, 214, meBoxY + 70, tw, 30, 15);
-      ctx.fillStyle = 'rgba(255, 159, 28, 0.18)';
+      ctx.fillStyle = 'rgba(226, 180, 90, 0.16)';
       ctx.fill();
       ctx.lineWidth = 1.5;
-      ctx.strokeStyle = 'rgba(255, 159, 28, 0.55)';
+      ctx.strokeStyle = 'rgba(226, 180, 90, 0.5)';
       ctx.stroke();
-      ctx.fillStyle = '#ffc970';
+      ctx.fillStyle = '#F0CB7B';
       ctx.fillText(truncateText(ctx, titleText, tw - 20), 227, meBoxY + 86);
     }
 
     // Right: Score + rank ratio
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#10d9a0';
-    ctx.font = `900 40px ${displayFont}`;
+    ctx.fillStyle = '#1EA876';
+    ctx.font = `800 40px ${displayFont}`;
     ctx.fillText(`${payload.score.toLocaleString(isId ? 'id-ID' : 'en-US')} PTS`, W - 118, meBoxY + 50);
-    ctx.fillStyle = '#98a6c0';
+    ctx.fillStyle = '#C8B7A2';
     ctx.font = `700 20px ${bodyFont}`;
     ctx.fillText(
       isId
@@ -273,32 +273,32 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
 
     const rankColors: Record<number, { bg: string; border: string; badge: string; text: string }> = {
       1: {
-        bg: 'rgba(255, 159, 28, 0.15)',
-        border: 'rgba(255, 159, 28, 0.6)',
-        badge: '#ff9f1c',
-        text: '#0a0e17',
+        bg: 'rgba(226, 180, 90, 0.16)',
+        border: 'rgba(226, 180, 90, 0.58)',
+        badge: '#E2B45A',
+        text: '#140E0A',
       },
       2: {
-        bg: 'rgba(0, 194, 255, 0.11)',
-        border: 'rgba(0, 194, 255, 0.42)',
-        badge: '#00c2ff',
-        text: '#0a0e17',
+        bg: 'rgba(30, 168, 118, 0.14)',
+        border: 'rgba(30, 168, 118, 0.45)',
+        badge: '#1EA876',
+        text: '#072217',
       },
       3: {
-        bg: 'rgba(255, 77, 109, 0.11)',
-        border: 'rgba(255, 77, 109, 0.42)',
-        badge: '#ff4d6d',
-        text: '#ffffff',
+        bg: 'rgba(229, 83, 75, 0.13)',
+        border: 'rgba(229, 83, 75, 0.44)',
+        badge: '#E5534B',
+        text: '#FFF7F2',
       },
     };
 
     podiumRows.forEach((row, idx) => {
       const y = listTop + idx * (rowH + rowGap);
       const style = rankColors[row.rank] ?? {
-        bg: 'rgba(26, 36, 58, 0.85)',
-        border: 'rgba(255, 255, 255, 0.12)',
-        badge: '#2a3a59',
-        text: '#f3f6fc',
+        bg: 'rgba(39, 29, 23, 0.88)',
+        border: 'rgba(226, 180, 90, 0.18)',
+        badge: '#33261E',
+        text: '#F7EFE4',
       };
 
       drawRoundedRect(ctx, 86, y, W - 172, rowH, 16);
@@ -312,33 +312,33 @@ export async function generateMatchCardBlob(payload: ShareCardPayload): Promise<
       ctx.fillStyle = style.badge;
       ctx.fill();
       ctx.fillStyle = style.text;
-      ctx.font = `900 22px ${displayFont}`;
+      ctx.font = `800 22px ${displayFont}`;
       ctx.textAlign = 'center';
       ctx.fillText(`#${row.rank}`, 132, y + 35);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#f3f6fc';
+      ctx.fillStyle = '#F7EFE4';
       ctx.font = `700 26px ${displayFont}`;
       ctx.fillText(truncateText(ctx, row.nickname, 560), 178, y + 36);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = row.rank === 1 ? '#ffd27d' : '#d6e1f5';
+      ctx.fillStyle = row.rank === 1 ? '#F0CB7B' : '#E8D8C3';
       ctx.font = `800 26px ${displayFont}`;
       ctx.fillText(row.score.toLocaleString(isId ? 'id-ID' : 'en-US'), W - 114, y + 36);
     });
 
     // 8. Footer CTA
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#ff9f1c';
+    ctx.fillStyle = '#E2B45A';
     ctx.font = `800 28px ${displayFont}`;
     ctx.fillText(
       isId ? 'Main bareng di ArenaVerse!' : 'Play together on ArenaVerse!',
       W / 2,
       988,
     );
-    ctx.fillStyle = '#667594';
+    ctx.fillStyle = '#8D7A66';
     ctx.font = `600 18px ${bodyFont}`;
-    ctx.fillText('12+ Party, Card, Board & 3D Games · Instant Web Play', W / 2, 1018);
+    ctx.fillText('Board Game Café & 3D Tables · Instant Web Play', W / 2, 1018);
 
     return await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png', 0.95);

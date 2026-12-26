@@ -230,15 +230,23 @@ export default function HomePage() {
       <main className="av-container" style={{ flex: 1 }}>
         {tab === 'lobby' && (
           <>
-            <section className="av-hero">
+            <section className="av-hero av-hero-cafe">
               <motion.div
-                className="av-hero-panel"
+                className="av-hero-panel av-hero-cafe-panel"
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
               >
-                <div>
-                  <p className="av-hero-greet">{t('hero.greeting', { name: nickname })}</p>
+                <div className="av-hero-cafe-backdrop" aria-hidden="true" />
+                <div className="av-hero-cafe-pendant" aria-hidden="true" />
+
+                <div className="av-hero-cafe-copy">
+                  <div className="av-hero-cafe-eyebrow">
+                    <span className="av-cafe-pill">
+                      {locale === 'id' ? 'Board Game Café & Meja 3D' : 'Board Game Café & 3D Tables'}
+                    </span>
+                    <p className="av-hero-greet">{t('hero.greeting', { name: nickname })}</p>
+                  </div>
                   <h1 className="av-hero-title">{t('hero.headline')}</h1>
                   <p className="av-hero-sub">{t('hero.subheadline')}</p>
                 </div>
@@ -258,7 +266,7 @@ export default function HomePage() {
 
                     <ArcadeButton
                       id="hero-quick-match-btn"
-                      variant="cyan"
+                      variant="emerald"
                       size="lg"
                       disabled={creating}
                       onClick={handleQuickMatch}
@@ -345,9 +353,9 @@ export default function HomePage() {
                         }}
                       >
                         {item.completed ? (
-                          <CheckCircle2 size={14} color="#10d9a0" />
+                          <CheckCircle2 size={14} color="var(--av-emerald)" />
                         ) : (
-                          <Flame size={13} color="#ff9f1c" />
+                          <Flame size={13} color="var(--av-amber)" />
                         )}
                         <span>{item.challenge.title[locale]}</span>
                         <span className="tabular" style={{ opacity: 0.72, fontSize: '0.72rem' }}>

@@ -26,7 +26,7 @@ export function GameCoverCard({
   actions,
 }: GameCoverCardProps) {
   return (
-    <article className="av-game-card">
+    <article className="av-game-card" data-live={isLive ? 'true' : 'false'}>
       <div className="av-game-card-media">
         <img src={art} alt={title} loading="eager" />
         <div className="av-game-card-scrim" />

@@ -68,6 +68,20 @@ const TOURNEY_SUPPORTED_GAMES = new Set([
   'congklak',
 ]);
 
+const IMMERSIVE_3D_GAMES = new Set([
+  'chess-classic',
+  'ludo-classic',
+  'connect-four',
+  'color-clash',
+  'capsa-banting',
+  'domino-gaple',
+  'congklak',
+  'karambol-3d',
+  'mini-golf-3d',
+  'air-hockey-3d',
+  'knockout-arena-3d',
+]);
+
 const CHEER_OPTIONS = [
   { kind: 'confetti', emoji: '🎉' },
   { kind: 'fire', emoji: '🔥' },
@@ -570,11 +584,20 @@ export default function PartyRoomPage({
       ]
     : [];
 
+  const isImmersive3D = Boolean(room?.status === 'playing' && IMMERSIVE_3D_GAMES.has(room.gameId));
+
   return (
     <div className="av-shell">
       <TopNav showTabs={false} onOpenProfile={() => setProfileOpen(true)} />
 
-      <main className="av-container av-room-wrap" style={{ flex: 1 }}>
+      <main
+        className="av-container av-room-wrap"
+        style={
+          isImmersive3D
+            ? { flex: 1, maxWidth: 1420, padding: '12px 14px 28px', gap: 12 }
+            : { flex: 1 }
+        }
+      >
         {/* Top Bar */}
         <header className="av-room-topbar">
           <div className="av-room-code-group">
@@ -616,7 +639,7 @@ export default function PartyRoomPage({
               </span>
             )}
             <span className="av-mini-pill tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.76rem', padding: '5px 10px' }}>
-              <Wifi size={13} color={wsState === 'open' ? '#10d9a0' : '#ff9f1c'} />
+              <Wifi size={13} color={wsState === 'open' ? 'var(--av-emerald)' : 'var(--av-amber)'} />
               {pingMs ? `${pingMs} ms` : wsState}
             </span>
             <ArcadeButton id="room-leave-btn" variant="ghost" size="sm" onClick={handleLeave}>
@@ -637,9 +660,12 @@ export default function PartyRoomPage({
             </ArcadeButton>
           </div>
         ) : (
-          <div className="av-room-grid">
+          <div className={`av-room-grid ${isImmersive3D ? 'av-room-grid-theater' : ''}`}>
             {/* Main Stage */}
-            <section className="av-stage-panel" style={{ position: 'relative' }}>
+            <section
+              className={`av-stage-panel ${isImmersive3D ? 'av-stage-panel-theater' : ''}`}
+              style={{ position: 'relative' }}
+            >
               {cheerBursts.length > 0 && (
                 <div className="av-cheer-burst-layer" aria-live="polite">
                   {cheerBursts.map((cb) => (
@@ -723,7 +749,7 @@ export default function PartyRoomPage({
                 <div className="av-tourney-panel" id="room-tourney-panel">
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <Trophy size={17} color="#ff9f1c" />
+                      <Trophy size={17} color="var(--av-amber)" />
                       <strong style={{ fontFamily: 'var(--av-font-display)', fontSize: '0.98rem' }}>
                         {t('v3.tournamentTitle')}
                       </strong>
@@ -756,7 +782,7 @@ export default function PartyRoomPage({
 
                   {room.tournament.status === 'finished' && room.tournament.championNickname && (
                     <div className="av-tourney-champion" id="tourney-champion-banner">
-                      <Crown size={18} color="#ff9f1c" />
+                      <Crown size={18} color="var(--av-amber)" />
                       <span>
                         {t('v3.champion')}: {room.tournament.championNickname}
                       </span>
@@ -1038,7 +1064,7 @@ export default function PartyRoomPage({
                 <>
                   {room.mode === 'ranked' && (
                     <div className="av-ranked-banner">
-                      <Trophy size={16} color="#ff9f1c" />
+                      <Trophy size={16} color="var(--av-amber)" />
                       <span>
                         {room.rankedCountdownEndsAt && room.rankedCountdownEndsAt > rankedNowMs
                           ? t('room.rankedCountdown', {
@@ -1069,7 +1095,7 @@ export default function PartyRoomPage({
                         padding: '12px 14px',
                         borderRadius: 12,
                         background: 'var(--av-amber-soft)',
-                        color: '#ffd99e',
+                        color: '#F2D59B',
                         fontSize: '0.86rem',
                         fontWeight: 600,
                       }}
@@ -1375,7 +1401,7 @@ export default function PartyRoomPage({
                     <div className="av-spectator-strip">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                         <span style={{ fontSize: '0.82rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <Eye size={14} color="#00c2ff" />
+                          <Eye size={14} color="var(--av-cyan)" />
                           {t('room.spectatorsTitle', { count: room.spectators.length })}
                         </span>
                         <span style={{ fontSize: '0.76rem', color: 'var(--av-text-dim)' }}>
@@ -1590,7 +1616,7 @@ export default function PartyRoomPage({
                       <button
                         type="button"
                         className="av-btn av-btn-secondary av-btn-sm"
-                        style={{ width: '100%', background: pttActive ? 'var(--av-emerald)' : undefined, color: pttActive ? '#051812' : undefined }}
+                        style={{ width: '100%', background: pttActive ? 'var(--av-emerald)' : undefined, color: pttActive ? '#072217' : undefined }}
                         onPointerDown={() => {
                           setPttActive(true);
                           voiceRef.current?.setMuted(false);
@@ -1618,7 +1644,7 @@ export default function PartyRoomPage({
                   )}
 
                   {voiceError && (
-                    <div style={{ padding: '9px 12px', borderRadius: 10, background: 'var(--av-coral-soft)', color: '#ffc2cd', fontSize: '0.8rem' }}>
+                    <div style={{ padding: '9px 12px', borderRadius: 10, background: 'var(--av-coral-soft)', color: '#F7BDB9', fontSize: '0.8rem' }}>
                       {voiceError}
                     </div>
                   )}
