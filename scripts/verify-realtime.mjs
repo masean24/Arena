@@ -307,6 +307,110 @@ async function run() {
     await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
   }
 
+  console.log('12d) Testing v3 Platform Features (title, teams, tournament, cheer/predict) & 6 new games...');
+  // Custom title in UPDATE_PROFILE
+  wsA.send({
+    type: 'UPDATE_PROFILE',
+    nickname: 'Alice',
+    avatarConfig: JSON.stringify({ shellColor: '#00C2FF', visorStyle: 'dots', accessory: 'crown', backdrop: '#1E293B' }),
+    title: 'Raja Gaple',
+  });
+  const titled = await wsA.waitFor(
+    (m) => m.type === 'ROOM_STATE' && m.room.players.find((p) => p.playerId === gA.playerId)?.title === 'Raja Gaple',
+  );
+  assert(titled.room.players.find((p) => p.playerId === gA.playerId)?.title === 'Raja Gaple', 'Custom title not saved');
+
+  // 2v2 Team assignment
+  wsA.send({ type: 'SET_TEAM', team: 'A' });
+  wsB2.send({ type: 'SET_TEAM', team: 'B' });
+  const teamed = await wsA.waitFor(
+    (m) =>
+      m.type === 'ROOM_STATE' &&
+      m.room.players.find((p) => p.playerId === gA.playerId)?.team === 'A' &&
+      m.room.players.find((p) => p.playerId === gB.playerId)?.team === 'B',
+  );
+  assert(teamed.room.players.some((p) => p.team === 'A') && teamed.room.players.some((p) => p.team === 'B'), 'SET_TEAM failed');
+  console.log('   OK: UPDATE_PROFILE custom title & SET_TEAM verified');
+
+  // Congklak (2p) live + Karambol-3d (2p) + Domino Gaple (2p hidden-hand isolation) + Sambung Kata (2p)
+  for (const gid of ['congklak', 'karambol-3d', 'domino-gaple', 'sambung-kata']) {
+    wsA.send({ type: 'SWITCH_GAME', gameId: gid });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === gid);
+    wsA.send({ type: 'START_MATCH' });
+    const gvA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === gid);
+    const gvB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === gid);
+    if (gid === 'domino-gaple') {
+      assert(Array.isArray(gvA.view.myHand) && gvA.view.myHand.length === 7, 'Alice missing 7 domino tiles');
+      const aIds = gvA.view.myHand.map((t) => t.id);
+      const bStr = JSON.stringify(gvB.view);
+      assert(!aIds.some((id) => bStr.includes(`"${id}"`)), 'LEAKED domino tiles in domino-gaple!');
+    }
+    console.log(`   OK: ${gid} live GAME_STATE received${gid === 'domino-gaple' ? ' & hidden-hand isolated' : ''}`);
+    wsA.send({ type: 'STOP_MATCH' });
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  }
+
+  // Tournament Bracket on 1v1 game (congklak) with 3 participants (2 humans + 1 bot) + Spectator Predict & Cheer
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'congklak' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'congklak');
+  wsA.send({ type: 'ADD_BOT', difficulty: 'easy' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.spectators.length >= 1 || (m.type === 'ROOM_STATE' && m.room.players.some((p) => p.isBot)));
+  // Ensure 3 total via Charlie joining as spectator
+  const wsC2 = await connectWs(code, gC.token);
+  await wsC2.waitFor((m) => m.type === 'WELCOME');
+  wsA.send({ type: 'START_TOURNAMENT' });
+  const tState = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.tournament && m.room.tournament.status === 'active');
+  assert(tState.room.tournament.rounds.length >= 2, 'Tournament bracket missing rounds');
+  wsC2.send({ type: 'SPECTATOR_CHEER', kind: 'confetti' });
+  const cheerEv = await wsA.waitFor((m) => m.type === 'SPECTATOR_CHEER_EVENT' && m.kind === 'confetti');
+  assert(cheerEv.playerId === gC.playerId, 'SPECTATOR_CHEER_EVENT mismatch');
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsA.send({ type: 'STOP_TOURNAMENT' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && !m.room.tournament);
+  console.log('   OK: START_TOURNAMENT, SPECTATOR_CHEER_EVENT & STOP_TOURNAMENT verified');
+
+  // Codenames (4p) — ensure at least 4 seated players and verify Spymaster vs Operative keycard isolation
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'codenames' });
+  const cnRoom = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'codenames');
+  if (cnRoom.room.players.length < 4) {
+    for (let i = cnRoom.room.players.length; i < 4; i += 1) {
+      wsA.send({ type: 'ADD_BOT', difficulty: 'medium' });
+    }
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.players.length >= 4);
+  }
+  wsA.send({ type: 'START_MATCH' });
+  const cnA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'codenames');
+  const cnB = await wsB2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'codenames');
+  const cnC = await wsC2.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'codenames');
+  for (const pkt of [cnA, cnB, cnC]) {
+    if (pkt.view.myRole === 'spymaster') {
+      assert(pkt.view.cards.some((c) => c.role === 'assassin'), 'Spymaster missing assassin keycard');
+    } else {
+      assert(pkt.view.cards.every((c) => c.revealed || c.role === 'hidden'), 'LEAKED unrevealed codenames keycard to Operative!');
+    }
+  }
+  console.log('   OK: codenames live & strict Spymaster/Operative keycard isolation verified');
+
+  // Werewolf Mini (5p) — ensure at least 5 seated players and verify secret-role isolation
+  wsA.send({ type: 'STOP_MATCH' });
+  await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.status === 'waiting');
+  wsA.send({ type: 'SWITCH_GAME', gameId: 'werewolf-mini' });
+  const wwRoom = await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.gameId === 'werewolf-mini');
+  if (wwRoom.room.players.length < 5) {
+    for (let i = wwRoom.room.players.length; i < 5; i += 1) {
+      wsA.send({ type: 'ADD_BOT', difficulty: 'medium' });
+    }
+    await wsA.waitFor((m) => m.type === 'ROOM_STATE' && m.room.players.length >= 5);
+  }
+  wsA.send({ type: 'START_MATCH' });
+  const wwA = await wsA.waitFor((m) => m.type === 'GAME_STATE' && m.gameId === 'werewolf-mini');
+  assert(Boolean(wwA.view.myRole), 'Alice missing werewolf myRole');
+  assert(wwA.view.players.every((p) => p.revealedRole === null), 'LEAKED alive revealedRole in werewolf-mini!');
+  assert(!('nightActions' in wwA.view), 'LEAKED nightActions in werewolf-mini!');
+  console.log('   OK: werewolf-mini live & strict secret-role isolation verified');
+
+  wsC2.close(1000);
   wsA.close(1000);
   wsB2.close(1000);
 

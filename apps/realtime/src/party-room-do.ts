@@ -2086,6 +2086,43 @@ export class PartyRoomDO extends DurableObject<Env> {
       state.tournament = null;
       state.tournamentParticipants = {};
       state.spectatorPredictions = {};
+      const hostSpecIdx = state.spectators.findIndex((s) => s.playerId === state.hostPlayerId);
+      if (hostSpecIdx >= 0) {
+        const [hostSpec] = state.spectators.splice(hostSpecIdx, 1);
+        const hostPlayer: RoomPlayer = {
+          playerId: hostSpec.playerId,
+          nickname: hostSpec.nickname,
+          avatarConfig: hostSpec.avatarConfig,
+          seatIndex: 0,
+          isHost: true,
+          isBot: false,
+          ready: true,
+          connectionStatus: hostSpec.connectionStatus,
+          standInActive: false,
+          inVoice: hostSpec.inVoice,
+          voiceMuted: hostSpec.voiceMuted,
+        };
+        const maxPlayers = getMaxPlayersForRoom(state.gameId, state.visibility);
+        if (state.players.length >= maxPlayers && state.players.length > 0) {
+          const evictIdx = state.players.findIndex((p) => p.isBot) >= 0
+            ? state.players.findIndex((p) => p.isBot)
+            : state.players.length - 1;
+          const [evicted] = state.players.splice(evictIdx, 1);
+          if (evicted && !evicted.isBot) {
+            state.spectators.unshift({
+              playerId: evicted.playerId,
+              nickname: evicted.nickname,
+              avatarConfig: evicted.avatarConfig,
+              connectionStatus: evicted.connectionStatus,
+              joinedAt: Date.now(),
+              inVoice: evicted.inVoice,
+              voiceMuted: evicted.voiceMuted,
+            });
+          }
+        }
+        state.players.unshift(hostPlayer);
+        this.reindexSeats(state);
+      }
       this.reassignHostIfNeeded(state);
       this.saveState();
       this.broadcastRoomState();

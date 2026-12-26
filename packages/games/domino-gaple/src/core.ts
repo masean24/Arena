@@ -762,7 +762,8 @@ export function createDominoGapleDefinition(
         leftEnd: state.leftEnd,
         rightEnd: state.rightEnd,
         boneyardCount: state.boneyard.length,
-        mustPlayOpeningTileId: state.mustPlayOpeningTileId,
+        mustPlayOpeningTileId:
+          owner && active && owner.playerId === active.playerId ? state.mustPlayOpeningTileId : null,
         consecutivePasses: state.consecutivePasses,
         turnRemainingMs: state.turnRemainingMs,
         turnDurationMs: state.turnDurationMs,

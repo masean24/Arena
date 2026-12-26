@@ -1280,7 +1280,7 @@ export function SeatedAvatar3D({
       {showNameplate && (
         <Html
           center
-          distanceFactor={14}
+          distanceFactor={10.5}
           position={[0, nameplateY, 0]}
           zIndexRange={[10, 0]}
           style={{ pointerEvents: 'none' }}
