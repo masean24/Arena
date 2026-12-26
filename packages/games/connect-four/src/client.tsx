@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { Trophy } from 'lucide-react';
 import {
   getLowestEmptyRow,
@@ -75,6 +75,7 @@ export function ConnectFourStage({
   const [hoveredCell, setHoveredCell] = useState<string | null>(null);
   const [webglSupported, setWebglSupported] = useState(true);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [recenterKey, setRecenterKey] = useState(0);
 
   useEffect(() => {
     const ok = supportsWebGL();
@@ -87,6 +88,11 @@ export function ConnectFourStage({
   const handleWebGLFallback = useCallback(() => {
     setWebglSupported(false);
     setViewMode('2d');
+  }, []);
+
+  const handleRecenter = useCallback(() => {
+    sfx.click();
+    setRecenterKey((k) => k + 1);
   }, []);
 
   const victoryPlayedRef = useRef(false);
@@ -130,7 +136,39 @@ export function ConnectFourStage({
   const activeColor: PieceColor = activePlayer?.color ?? 'coral';
   const myColor: PieceColor = myPlayer?.color ?? activeColor;
 
-  if (view.phase === 'finished' && view.outcome) {
+  const is3D = viewMode === '3d' && webglSupported;
+
+  const turnLabel =
+    view.phase === 'finished'
+      ? view.isDraw
+        ? isEn
+          ? 'Draw'
+          : 'Seri'
+        : isEn
+          ? 'Finished'
+          : 'Selesai'
+      : isMyTurn
+        ? isEn
+          ? 'Your turn'
+          : 'Giliranmu'
+        : activePlayer
+          ? isEn
+            ? `${activePlayer.nickname}'s turn`
+            : `Giliran ${activePlayer.nickname}`
+          : undefined;
+
+  const variantDim = view.variant === 'gomoku' ? '15×15' : '7×6';
+  const lastMoveLabel = view.lastMove
+    ? view.variant === 'gomoku'
+      ? `(${view.lastMove.row + 1},${view.lastMove.col + 1})`
+      : `${isEn ? 'Col' : 'Kol'} ${view.lastMove.col + 1}`
+    : isEn
+      ? 'Start'
+      : 'Mulai';
+  const statusText = `${variantDim} · ${lastMoveLabel}`;
+
+  const renderFinishedPodium = (asOverlay: boolean) => {
+    if (view.phase !== 'finished' || !view.outcome) return null;
     const winnerRanking = view.outcome.rankings[0];
     const headline = view.isDraw
       ? isEn
@@ -139,7 +177,26 @@ export function ConnectFourStage({
       : `${isEn ? 'Winner' : 'Pemenang'}: ${winnerRanking?.nickname ?? ''}`;
 
     return (
-      <div className="av-blitz-stage" style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
+      <div
+        className="av-blitz-stage"
+        style={{
+          width: asOverlay ? 'min(92%, 440px)' : '100%',
+          maxWidth: asOverlay ? 440 : '100%',
+          boxSizing: 'border-box',
+          pointerEvents: 'auto',
+          ...(asOverlay
+            ? {
+                padding: '20px 22px',
+                borderRadius: 20,
+                background: 'rgba(18, 12, 9, 0.86)',
+                backdropFilter: 'blur(14px)',
+                WebkitBackdropFilter: 'blur(14px)',
+                border: '1px solid rgba(226, 180, 90, 0.42)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.72)',
+              }
+            : null),
+        }}
+      >
         <div style={{ textAlign: 'center', padding: '8px 0' }}>
           <div
             style={{
@@ -240,6 +297,73 @@ export function ConnectFourStage({
         </div>
       </div>
     );
+  };
+
+  if (is3D) {
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: 'clamp(460px, calc(100dvh - 120px), 780px)',
+          minHeight: 360,
+          borderRadius: 20,
+          overflow: 'hidden',
+          background: '#120b08',
+          boxSizing: 'border-box',
+        }}
+      >
+        <ConnectFourScene3D
+          view={view}
+          locale={locale}
+          isMyTurn={isMyTurn}
+          myColor={myColor}
+          winSet={winSet}
+          playerByMark={playerByMark}
+          onAction={onAction}
+          onPlayClick={() => sfx.click()}
+          fallback2d={<WebGLFallbackTrigger onFallback={handleWebGLFallback} />}
+          onWebGLContextLost={handleWebGLFallback}
+          recenterKey={recenterKey}
+        />
+
+        <FirstPersonHud
+          locale={locale}
+          turnLabel={turnLabel}
+          timerText={view.phase === 'playing' ? `${turnSec}s` : undefined}
+          timerUrgent={view.phase === 'playing' && turnSec <= 5}
+          statusText={statusText}
+          isSpectator={isSpectator}
+          onRecenter={handleRecenter}
+          onSwitch2D={() => {
+            sfx.click();
+            setViewMode('2d');
+          }}
+        />
+
+        {view.phase === 'finished' && view.outcome && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(12, 7, 5, 0.42)',
+              boxSizing: 'border-box',
+            }}
+          >
+            {renderFinishedPodium(true)}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (view.phase === 'finished' && view.outcome) {
+    return renderFinishedPodium(false);
   }
 
   return (
@@ -279,7 +403,7 @@ export function ConnectFourStage({
           flexWrap: 'wrap',
           gap: 8,
           width: '100%',
-          maxWidth: viewMode === '3d' ? 760 : 480,
+          maxWidth: 480,
           boxSizing: 'border-box',
         }}
       >
@@ -395,20 +519,7 @@ export function ConnectFourStage({
       </div>
 
       {/* Board Surface */}
-      {viewMode === '3d' && webglSupported ? (
-        <ConnectFourScene3D
-          view={view}
-          locale={locale}
-          isMyTurn={isMyTurn}
-          myColor={myColor}
-          winSet={winSet}
-          playerByMark={playerByMark}
-          onAction={onAction}
-          onPlayClick={() => sfx.click()}
-          fallback2d={<WebGLFallbackTrigger onFallback={handleWebGLFallback} />}
-          onWebGLContextLost={handleWebGLFallback}
-        />
-      ) : view.variant === 'connect4' ? (
+      {view.variant === 'connect4' ? (
         <div
           style={{
             width: 'min(100%, 460px)',

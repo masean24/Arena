@@ -2,8 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
-import { ChevronDown, ChevronUp, Clock, Flag, History, Trophy } from 'lucide-react';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { ChevronDown, ChevronUp, Clock, Flag, History, Trophy, X } from 'lucide-react';
 import type { ChessAction, ChessPlayerView, ChessResultReason } from './core';
 import {
   FILES,
@@ -202,6 +202,8 @@ export function ChessClassicStage({
   const [pendingPromo, setPendingPromo] = useState<PendingPromotion | null>(null);
   const [confirmResign, setConfirmResign] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
+  const [moveLogOpen, setMoveLogOpen] = useState(false);
+  const [recenterKey, setRecenterKey] = useState(0);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [webglOk, setWebglOk] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('2d');
@@ -210,6 +212,7 @@ export function ChessClassicStage({
   const prevMoveCountRef = useRef(view.moveHistory.length);
   const prevLastMoveSanRef = useRef(view.lastMove?.san ?? null);
   const historyScrollRef = useRef<HTMLDivElement | null>(null);
+  const moveLogScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const supported = supportsWebGL();
@@ -231,13 +234,11 @@ export function ChessClassicStage({
     return () => window.clearInterval(id);
   }, [view.phase, view.turnEndsAt, view.turnColor]);
 
-  // Clear selection/overlays when turn changes or match ends
+  // Clear selection/overlays/resign confirm when turn changes or match ends
   useEffect(() => {
     setSelectedSq(null);
     setPendingPromo(null);
-    if (view.phase !== 'playing') {
-      setConfirmResign(false);
-    }
+    setConfirmResign(false);
   }, [view.turnColor, view.phase]);
 
   // SFX cues on game end and new moves
@@ -265,12 +266,15 @@ export function ChessClassicStage({
     prevLastMoveSanRef.current = newSan;
   }, [view.lastMove, view.moveHistory.length, view.phase]);
 
-  // Auto-scroll move history strip to newest move
+  // Auto-scroll move history strip / floating popover to newest move
   useEffect(() => {
     if (historyScrollRef.current && historyOpen) {
       historyScrollRef.current.scrollLeft = historyScrollRef.current.scrollWidth;
     }
-  }, [view.moveHistory.length, historyOpen]);
+    if (moveLogScrollRef.current && moveLogOpen) {
+      moveLogScrollRef.current.scrollTop = moveLogScrollRef.current.scrollHeight;
+    }
+  }, [view.moveHistory.length, historyOpen, moveLogOpen]);
 
   const legalMovesFromSelected = useMemo(() => {
     if (selectedSq === null || !isMyTurn) return [];
@@ -297,7 +301,22 @@ export function ChessClassicStage({
     return Math.max(0, Math.min(view.clocksMs[color], view.turnEndsAt - nowMs));
   };
 
+  const handle3dResignClick = () => {
+    if (isSpectator || view.phase !== 'playing') return;
+    if (!confirmResign) {
+      setConfirmResign(true);
+      sfx.click();
+      return;
+    }
+    setConfirmResign(false);
+    sfx.error();
+    onAction({ type: 'RESIGN' });
+  };
+
   const handleSquareClick = (sq: number) => {
+    if (confirmResign) {
+      setConfirmResign(false);
+    }
     if (!isMyTurn || pendingPromo) return;
     const piece = view.board[sq];
 
@@ -383,81 +402,97 @@ export function ChessClassicStage({
     return pairs;
   }, [view.moveHistory, view.fullMoveNumber, view.turnColor]);
 
-  // Finished Podium View
-  if (view.phase === 'finished' && view.outcome) {
-    const isDraw = view.winnerColor === null;
-    const winner = view.outcome.rankings[0];
-
-    return (
-      <div className="av-blitz-stage" style={{ width: '100%', maxWidth: 480, margin: '0 auto' }}>
-        <div style={{ textAlign: 'center', padding: '8px 0' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              color: isDraw ? '#00C2FF' : 'var(--av-amber)',
-              fontWeight: 700,
-              marginBottom: 6,
-            }}
-          >
-            <Trophy size={22} />
-            <span>{getReasonLabel(view.resultReason, locale)}</span>
-          </div>
-          <h2 style={{ margin: 0, fontFamily: 'var(--av-font-display)', fontSize: '1.6rem' }}>
-            {isDraw
-              ? isEn
-                ? 'Draw!'
-                : 'Hasil Seri!'
-              : `${isEn ? 'Winner' : 'Pemenang'}: ${winner?.nickname ?? ''}`}
-          </h2>
-          <div style={{ marginTop: 6, fontSize: '0.84rem', color: 'var(--av-text-muted)' }}>
-            {view.lastEvent}
-          </div>
-        </div>
-
-        <div className="av-podium-list">
-          {view.outcome.rankings.map((r) => {
-            const pRec = view.players.find((p) => p.playerId === r.playerId);
-            return (
-              <div key={r.playerId} className="av-podium-row" data-rank={r.rank}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span className="tabular" style={{ fontWeight: 800, width: 28 }}>
-                    {isDraw ? '=' : `#${r.rank}`}
-                  </span>
-                  {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
-                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                    <span style={{ fontWeight: 700 }}>{r.nickname}</span>
-                    {pRec && (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--av-text-muted)' }}>
-                        {pRec.color === 'w' ? (isEn ? 'White' : 'Putih') : isEn ? 'Black' : 'Hitam'}
-                      </span>
-                    )}
-                  </div>
+  // Finished Podium Content (floats over the 3D stage when in 3D mode, standalone in 2D mode)
+  const finishedPodiumCard =
+    view.phase === 'finished' && view.outcome
+      ? (() => {
+          const isDraw = view.winnerColor === null;
+          const winner = view.outcome.rankings[0];
+          return (
+            <div
+              className="av-blitz-stage"
+              style={{
+                width: '100%',
+                maxWidth: 460,
+                margin: '0 auto',
+                padding: '20px 22px',
+                borderRadius: 18,
+                background: 'rgba(18, 12, 9, 0.9)',
+                border: '1px solid rgba(226, 180, 90, 0.36)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 224, 163, 0.12)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+              }}
+            >
+              <div style={{ textAlign: 'center', padding: '4px 0 8px' }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    color: isDraw ? '#00C2FF' : '#f0cf79',
+                    fontWeight: 700,
+                    marginBottom: 6,
+                  }}
+                >
+                  <Trophy size={22} />
+                  <span>{getReasonLabel(view.resultReason, locale)}</span>
                 </div>
-                <span className="tabular" style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)' }}>
-                  {r.score} pts
-                </span>
+                <h2 style={{ margin: 0, fontFamily: 'var(--av-font-display)', fontSize: '1.55rem', color: '#fbf2e2' }}>
+                  {isDraw
+                    ? isEn
+                      ? 'Draw!'
+                      : 'Hasil Seri!'
+                    : `${isEn ? 'Winner' : 'Pemenang'}: ${winner?.nickname ?? ''}`}
+                </h2>
+                <div style={{ marginTop: 6, fontSize: '0.84rem', color: 'rgba(243, 224, 186, 0.76)' }}>
+                  {view.lastEvent}
+                </div>
               </div>
-            );
-          })}
-        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {onReplay && (
-            <ArcadeButton variant="primary" onClick={onReplay}>
-              {isEn ? 'Play Again' : 'Main Lagi'}
-            </ArcadeButton>
-          )}
-          {onExit && (
-            <ArcadeButton variant="secondary" onClick={onExit}>
-              {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
-            </ArcadeButton>
-          )}
-        </div>
-      </div>
-    );
-  }
+              <div className="av-podium-list">
+                {view.outcome.rankings.map((r) => {
+                  const pRec = view.players.find((p) => p.playerId === r.playerId);
+                  return (
+                    <div key={r.playerId} className="av-podium-row" data-rank={r.rank}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="tabular" style={{ fontWeight: 800, width: 28 }}>
+                          {isDraw ? '=' : `#${r.rank}`}
+                        </span>
+                        {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
+                        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                          <span style={{ fontWeight: 700 }}>{r.nickname}</span>
+                          {pRec && (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--av-text-muted)' }}>
+                              {pRec.color === 'w' ? (isEn ? 'White' : 'Putih') : isEn ? 'Black' : 'Hitam'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="tabular" style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)' }}>
+                        {r.score} pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+                {onReplay && (
+                  <ArcadeButton variant="primary" onClick={onReplay}>
+                    {isEn ? 'Play Again' : 'Main Lagi'}
+                  </ArcadeButton>
+                )}
+                {onExit && (
+                  <ArcadeButton variant="secondary" onClick={onExit}>
+                    {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
+                  </ArcadeButton>
+                )}
+              </div>
+            </div>
+          );
+        })()
+      : null;
 
   const renderPlayerCard = (player: ChessPlayerView['players'][number], isBottom: boolean) => {
     const color = player.color;
@@ -678,9 +713,15 @@ export function ChessClassicStage({
   };
 
   const tcBadge = view.timeControl === 'rapid' ? '10+0' : '3+2';
+  const tcName = view.timeControl === 'rapid' ? 'Rapid' : 'Blitz';
   const rows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const is3dActive = viewMode === '3d' && webglOk;
+
+  const whiteClockMs = getDisplayClock('w');
+  const blackClockMs = getDisplayClock('b');
+  const isWhiteLowClock = view.phase === 'playing' && view.turnColor === 'w' && whiteClockMs < 20_000;
+  const isBlackLowClock = view.phase === 'playing' && view.turnColor === 'b' && blackClockMs < 20_000;
   const topClockMs = topPlayer ? getDisplayClock(topPlayer.color) : 0;
   const isTopLowClock =
     Boolean(topPlayer) &&
@@ -688,23 +729,53 @@ export function ChessClassicStage({
     view.turnColor === topPlayer?.color &&
     topClockMs < 20_000;
 
+  const activeClockMs = view.turnColor === 'w' ? whiteClockMs : blackClockMs;
+  const activeClockUrgent = view.phase === 'playing' && activeClockMs < 20_000;
+  const turnLabel =
+    view.phase === 'finished'
+      ? getReasonLabel(view.resultReason, locale)
+      : isSpectator
+        ? view.turnColor === 'w'
+          ? isEn
+            ? 'White to Move'
+            : 'Giliran Putih'
+          : isEn
+            ? 'Black to Move'
+            : 'Giliran Hitam'
+        : isMyTurn
+          ? isEn
+            ? 'Your Turn'
+            : 'Giliranmu'
+          : isEn
+            ? "Opponent's Turn"
+            : 'Giliran Lawan';
+
+  const statusParts: string[] = [`${tcName} ${tcBadge}`];
+  if (view.lastMove?.san) {
+    statusParts.push(view.lastMove.san);
+  }
+  if (view.phase === 'playing' && view.inCheckColor) {
+    statusParts.push(isEn ? 'Check!' : 'Skak!');
+  }
+  const hudStatusText = statusParts.join(' · ');
+
   const promotionOverlay = pendingPromo && (
     <div
       style={{
         position: 'absolute',
         inset: 0,
-        background: 'rgba(10, 14, 23, 0.72)',
-        backdropFilter: 'blur(3px)',
+        background: 'rgba(12, 8, 6, 0.72)',
+        backdropFilter: 'blur(4px)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 12,
-        zIndex: 20,
+        zIndex: 30,
         padding: 16,
       }}
     >
-      <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#F8FAFC' }}>
+      <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#fbf2e2' }}>
         {isEn ? 'Choose Promotion Piece' : 'Pilih Bidak Promosi'}
       </div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -715,11 +786,12 @@ export function ChessClassicStage({
             aria-label={getPieceName(promo, locale)}
             onClick={() => handlePromotionPick(promo)}
             style={{
-              width: 66,
-              height: 76,
+              width: 68,
+              height: 78,
               borderRadius: 14,
-              background: '#17272A',
-              border: '2px solid #10D9A0',
+              background: '#1c120d',
+              border: '2px solid #d4af37',
+              boxShadow: '0 8px 20px rgba(0, 0, 0, 0.45)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -727,7 +799,7 @@ export function ChessClassicStage({
               gap: 2,
               padding: 6,
               cursor: 'pointer',
-              color: '#E2ECE9',
+              color: '#f7ecda',
             }}
           >
             <ChessPieceSvg type={promo} color={pendingPromo.color} size={42} />
@@ -745,8 +817,8 @@ export function ChessClassicStage({
         }}
         style={{
           background: 'rgba(255,255,255,0.12)',
-          border: '1px solid rgba(255,255,255,0.2)',
-          color: '#E2E8F0',
+          border: '1px solid rgba(226, 180, 90, 0.35)',
+          color: '#f3e3c6',
           borderRadius: 10,
           padding: '6px 14px',
           fontSize: '0.78rem',
@@ -759,6 +831,274 @@ export function ChessClassicStage({
     </div>
   );
 
+  // 100% Pure First-Person 3D Tabletop Viewport — ZERO 2D boxes/bars/strips around the Canvas
+  if (is3dActive) {
+    const moveLogBtnLabel = isEn ? 'Move Log' : 'Log Langkah';
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          maxWidth: 1180,
+          height: 'clamp(500px, calc(100dvh - 110px), 780px)',
+          minHeight: 420,
+          margin: '0 auto',
+          borderRadius: 18,
+          overflow: 'hidden',
+          border: '1px solid rgba(226, 180, 90, 0.32)',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.62)',
+          background: '#120b08',
+          boxSizing: 'border-box',
+        }}
+        role="region"
+        aria-label={isEn ? '3D chess table' : 'Meja catur 3D'}
+      >
+        <ChessScene3D
+          view={view}
+          locale={locale}
+          flipped={flipped}
+          isMyTurn={isMyTurn}
+          isSpectator={isSpectator}
+          selectedSq={selectedSq}
+          legalTargetSet={legalTargetSet}
+          topPlayer={topPlayer}
+          whiteClockLabel={formatClock(whiteClockMs)}
+          blackClockLabel={formatClock(blackClockMs)}
+          isWhiteLowClock={isWhiteLowClock}
+          isBlackLowClock={isBlackLowClock}
+          topClockLabel={formatClock(topClockMs)}
+          isTopLowClock={isTopLowClock}
+          confirmResign={confirmResign}
+          recenterKey={recenterKey}
+          onSquareClick={handleSquareClick}
+          onResignClick={handle3dResignClick}
+          onPointerMissed={() => {
+            if (confirmResign) setConfirmResign(false);
+          }}
+          onWebGLContextLost={() => {
+            setWebglOk(false);
+            setViewMode('2d');
+          }}
+          fallback={
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '100%',
+                height: '100%',
+                color: '#d8c390',
+                fontSize: '0.85rem',
+              }}
+            >
+              {isEn ? 'WebGL unavailable — switching to 2D board…' : 'WebGL tidak tersedia — beralih ke papan 2D…'}
+            </div>
+          }
+        />
+
+        {/* Minimal Floating Corner HUD (default Move Log closed so 95%+ of viewport is pure 3D) */}
+        <FirstPersonHud
+          turnLabel={turnLabel}
+          timerText={view.phase === 'playing' ? formatClock(activeClockMs) : undefined}
+          timerUrgent={activeClockUrgent}
+          statusText={hudStatusText}
+          isSpectator={isSpectator}
+          locale={locale}
+          onRecenter={() => {
+            sfx.click();
+            setRecenterKey((k) => k + 1);
+          }}
+          onSwitch2D={() => {
+            sfx.click();
+            setMoveLogOpen(false);
+            setViewMode('2d');
+          }}
+          extraRight={
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setMoveLogOpen((prev) => !prev);
+              }}
+              aria-expanded={moveLogOpen}
+              aria-label={moveLogBtnLabel}
+              title={moveLogBtnLabel}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                height: 30,
+                padding: '0 10px',
+                borderRadius: 999,
+                background: moveLogOpen ? 'rgba(217, 170, 78, 0.92)' : 'rgba(18, 12, 9, 0.72)',
+                backdropFilter: 'blur(10px)',
+                WebkitBackdropFilter: 'blur(10px)',
+                border: moveLogOpen
+                  ? '1px solid rgba(255, 240, 200, 0.65)'
+                  : '1px solid rgba(226, 180, 90, 0.24)',
+                boxShadow: '0 6px 18px rgba(0, 0, 0, 0.36)',
+                color: moveLogOpen ? '#1b1108' : '#f3e3c6',
+                fontSize: 11,
+                fontWeight: 700,
+                lineHeight: 1,
+                cursor: 'pointer',
+                fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
+              }}
+            >
+              <History size={13} strokeWidth={2.2} />
+              <span className="tabular">{view.moveHistory.length}</span>
+            </button>
+          }
+        />
+
+        {/* Optional Floating Move Log Popover (Default CLOSED) */}
+        {moveLogOpen && (
+          <div
+            role="dialog"
+            aria-label={moveLogBtnLabel}
+            style={{
+              position: 'absolute',
+              top: 48,
+              right: 12,
+              zIndex: 25,
+              width: 224,
+              maxHeight: 280,
+              display: 'flex',
+              flexDirection: 'column',
+              borderRadius: 14,
+              background: 'rgba(18, 12, 9, 0.88)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              border: '1px solid rgba(226, 180, 90, 0.32)',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.56)',
+              overflow: 'hidden',
+              color: '#f7ecda',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 11px',
+                borderBottom: '1px solid rgba(226, 180, 90, 0.18)',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                letterSpacing: '0.02em',
+                color: '#f0cf79',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <History size={13} />
+                {isEn ? 'Moves' : 'Langkah'} ({view.moveHistory.length})
+              </span>
+              <button
+                type="button"
+                aria-label={isEn ? 'Close move log' : 'Tutup log langkah'}
+                onClick={() => {
+                  sfx.click();
+                  setMoveLogOpen(false);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#d9c59d',
+                  cursor: 'pointer',
+                  padding: 2,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div
+              ref={moveLogScrollRef}
+              style={{
+                padding: '8px 10px',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              {movePairs.length === 0 ? (
+                <span style={{ fontSize: '0.74rem', color: 'rgba(243, 224, 186, 0.58)', fontStyle: 'italic' }}>
+                  {isEn ? 'No moves yet' : 'Belum ada langkah'}
+                </span>
+              ) : (
+                movePairs.map((pair, idx) => (
+                  <div
+                    key={`${pair.moveNo}-${idx}`}
+                    className="tabular"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '28px 1fr 1fr',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '3px 6px',
+                      borderRadius: 7,
+                      background: idx % 2 === 0 ? 'rgba(255, 224, 163, 0.04)' : 'transparent',
+                      fontSize: '0.76rem',
+                    }}
+                  >
+                    <span style={{ color: '#a89068', fontWeight: 700 }}>{pair.moveNo}.</span>
+                    <span
+                      style={{
+                        fontWeight: pair.isLastW ? 800 : 600,
+                        color: pair.isLastW ? '#f0cf79' : '#fbf2e2',
+                      }}
+                    >
+                      {pair.w ?? ''}
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: pair.isLastB ? 800 : 600,
+                        color: pair.isLastB ? '#f0cf79' : '#d7c3a0',
+                      }}
+                    >
+                      {pair.b ?? ''}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Pawn Promotion Picker Overlay */}
+        {promotionOverlay}
+
+        {/* Finished Podium Overlay centered over the live 3D board */}
+        {finishedPodiumCard && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 28,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(12, 8, 6, 0.45)',
+              backdropFilter: 'blur(3px)',
+              WebkitBackdropFilter: 'blur(3px)',
+            }}
+          >
+            {finishedPodiumCard}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Standalone Finished Podium View in 2D mode
+  if (finishedPodiumCard) {
+    return finishedPodiumCard;
+  }
+
   return (
     <div
       style={{
@@ -767,10 +1107,9 @@ export function ChessClassicStage({
         alignItems: 'center',
         gap: 10,
         width: '100%',
-        maxWidth: is3dActive ? 760 : 480,
+        maxWidth: 480,
         margin: '0 auto',
         boxSizing: 'border-box',
-        transition: 'max-width 200ms ease',
       }}
     >
       <style>{`
@@ -814,10 +1153,10 @@ export function ChessClassicStage({
               border: '1px solid rgba(16,217,160,0.35)',
             }}
           >
-            {view.timeControl === 'rapid' ? 'Rapid' : 'Blitz'} {tcBadge}
+            {tcName} {tcBadge}
           </span>
           <ViewModeToggle3D
-            mode={is3dActive ? '3d' : '2d'}
+            mode="2d"
             onChange={(nextMode) => {
               sfx.click();
               setViewMode(nextMode);
@@ -849,60 +1188,8 @@ export function ChessClassicStage({
       {/* Opponent / Top Clock Card */}
       {topPlayer && renderPlayerCard(topPlayer, false)}
 
-      {/* Interactive Board Viewport (3D Tabletop Mode or 2D Classic SVG Fallback) */}
-      {is3dActive ? (
-        <div
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: 'clamp(380px, 56vh, 520px)',
-            minHeight: 380,
-            borderRadius: 16,
-            overflow: 'hidden',
-            border: '1px solid rgba(212, 175, 55, 0.3)',
-            boxShadow: '0 22px 48px rgba(0, 0, 0, 0.56)',
-            background: '#08121a',
-          }}
-          role="region"
-          aria-label={isEn ? '3D chess table' : 'Meja catur 3D'}
-        >
-          <ChessScene3D
-            view={view}
-            locale={locale}
-            flipped={flipped}
-            isMyTurn={isMyTurn}
-            isSpectator={isSpectator}
-            selectedSq={selectedSq}
-            legalTargetSet={legalTargetSet}
-            topPlayer={topPlayer}
-            topClockLabel={formatClock(topClockMs)}
-            isTopLowClock={isTopLowClock}
-            onSquareClick={handleSquareClick}
-            onWebGLContextLost={() => {
-              setWebglOk(false);
-              setViewMode('2d');
-            }}
-            fallback={
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '100%',
-                  height: '100%',
-                  color: 'var(--av-text-muted)',
-                  fontSize: '0.85rem',
-                }}
-              >
-                {isEn ? 'WebGL unavailable — switching to 2D board…' : 'WebGL tidak tersedia — beralih ke papan 2D…'}
-              </div>
-            }
-          />
-          {promotionOverlay}
-        </div>
-      ) : (
-        /* Responsive 8x8 2D Classic SVG Chess Board */
-        <div
+      {/* Responsive 8x8 2D Classic SVG Chess Board */}
+      <div
         style={{
           position: 'relative',
           width: 'min(100%, 480px)',
@@ -1074,7 +1361,6 @@ export function ChessClassicStage({
         {/* Pawn Promotion Picker Overlay */}
         {promotionOverlay}
       </div>
-      )}
 
       {/* Player / Bottom Clock Card */}
       {bottomPlayer && renderPlayerCard(bottomPlayer, true)}

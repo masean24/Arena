@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { Flame, Sparkles, Trophy } from 'lucide-react';
 import {
   CONGKLAK_P0_LUMBUNG,
@@ -197,9 +197,11 @@ export function CongklakStage({
 
   const [webglSupported, setWebglSupported] = useState(true);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [recenterKey, setRecenterKey] = useState(0);
 
   const victoryPlayedRef = useRef(false);
   const prevMoveRef = useRef(view.moveNumber);
+  const lastEvent = view.lastEvent;
 
   useEffect(() => {
     const supported = supportsWebGL();
@@ -231,95 +233,157 @@ export function CongklakStage({
     }
   }, [view.moveNumber, view.lastEvent, view.myPlayerId]);
 
-  if (view.phase === 'finished' && view.outcome) {
-    const isTie = Boolean(view.outcome.matchSummary.isTie);
-    const winner = view.outcome.rankings[0];
-    return (
-      <div className="av-blitz-stage">
-        <div style={{ textAlign: 'center', padding: '10px 0' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              color: 'var(--av-amber)',
-              fontWeight: 700,
-              marginBottom: 6,
-            }}
-          >
-            <Trophy size={22} />
-            <span>{isEn ? 'Congklak Complete!' : 'Congklak Selesai!'}</span>
-          </div>
-          <h2 style={{ margin: 0, fontFamily: 'var(--av-font-display)', fontSize: '1.65rem' }}>
-            {isTie
-              ? isEn
-                ? 'Draw — 49 vs 49!'
-                : 'Seri — 49 vs 49!'
-              : `${isEn ? 'Winner' : 'Pemenang'}: ${winner?.nickname}`}
-          </h2>
-        </div>
+  const activePlayer = view.players.find((p) => p.playerId === view.currentTurnPlayerId);
+  const turnLabel =
+    view.phase === 'playing'
+      ? isMyTurn
+        ? isEn
+          ? 'Your Turn'
+          : 'Giliranmu'
+        : activePlayer
+          ? isEn
+            ? `${activePlayer.nickname}'s Turn`
+            : `Giliran ${activePlayer.nickname}`
+          : isEn
+            ? 'Waiting…'
+            : 'Menunggu…'
+      : undefined;
+  const timerText = view.phase === 'playing' ? `${turnSec}s` : undefined;
+  const timerUrgent = view.phase === 'playing' && turnSec <= 5;
 
-        <div className="av-podium-list">
-          {view.outcome.rankings.map((r) => {
-            const pRec = view.players.find((p) => p.playerId === r.playerId);
-            return (
-              <div key={r.playerId} className="av-podium-row" data-rank={r.rank}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span className="tabular" style={{ fontWeight: 800, width: 28 }}>
-                    #{r.rank}
-                  </span>
-                  {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
-                  <span style={{ fontWeight: 700 }}>{r.nickname}</span>
+  const statusText = useMemo(() => {
+    if (lastEvent?.capturedCount && lastEvent?.extraTurn) {
+      return isEn
+        ? `NEMBAK +${lastEvent.capturedCount}! · Extra Turn!`
+        : `NEMBAK +${lastEvent.capturedCount}! · Main Lagi!`;
+    }
+    if (lastEvent?.capturedCount) {
+      return isMyTurn
+        ? isEn
+          ? `NEMBAK +${lastEvent.capturedCount}! · Tap a glowing pit`
+          : `NEMBAK +${lastEvent.capturedCount}! · Klik lubang menyala`
+        : isEn
+          ? `NEMBAK +${lastEvent.capturedCount}!`
+          : `NEMBAK +${lastEvent.capturedCount}!`;
+    }
+    if (lastEvent?.extraTurn) {
+      return isMyTurn
+        ? isEn
+          ? 'Extra Turn! · Tap a glowing pit'
+          : 'Main Lagi! · Klik lubang menyala'
+        : isEn
+          ? 'Extra Turn!'
+          : 'Main Lagi!';
+    }
+    if (isMyTurn) {
+      return isEn ? 'Tap a glowing pit to sow' : 'Klik lubang menyala untuk menebar';
+    }
+    if (lastEvent?.message) {
+      return lastEvent.message;
+    }
+    return isEn
+      ? 'Choose a glowing pit to sow 7 seeds'
+      : 'Pilih lubang menyala untuk menebar 7 biji';
+  }, [lastEvent, isEn, isMyTurn]);
+
+  const is3D = viewMode === '3d' && webglSupported;
+
+  const finishedPodium =
+    view.phase === 'finished' && view.outcome
+      ? (() => {
+          const isTie = Boolean(view.outcome.matchSummary.isTie);
+          const winner = view.outcome.rankings[0];
+          return (
+            <div className="av-blitz-stage">
+              <div style={{ textAlign: 'center', padding: '10px 0' }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    color: 'var(--av-amber)',
+                    fontWeight: 700,
+                    marginBottom: 6,
+                  }}
+                >
+                  <Trophy size={22} />
+                  <span>{isEn ? 'Congklak Complete!' : 'Congklak Selesai!'}</span>
                 </div>
-                <span className="tabular" style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)' }}>
-                  {r.score} {isEn ? 'seeds' : 'biji'}
+                <h2 style={{ margin: 0, fontFamily: 'var(--av-font-display)', fontSize: '1.65rem' }}>
+                  {isTie
+                    ? isEn
+                      ? 'Draw — 49 vs 49!'
+                      : 'Seri — 49 vs 49!'
+                    : `${isEn ? 'Winner' : 'Pemenang'}: ${winner?.nickname}`}
+                </h2>
+              </div>
+
+              <div className="av-podium-list">
+                {view.outcome.rankings.map((r) => {
+                  const pRec = view.players.find((p) => p.playerId === r.playerId);
+                  return (
+                    <div key={r.playerId} className="av-podium-row" data-rank={r.rank}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="tabular" style={{ fontWeight: 800, width: 28 }}>
+                          #{r.rank}
+                        </span>
+                        {pRec && <Avatar config={pRec.avatarConfig} size={34} isBot={r.isBot} />}
+                        <span style={{ fontWeight: 700 }}>{r.nickname}</span>
+                      </div>
+                      <span className="tabular" style={{ fontWeight: 800, fontFamily: 'var(--av-font-display)' }}>
+                        {r.score} {isEn ? 'seeds' : 'biji'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  gap: 16,
+                  flexWrap: 'wrap',
+                  fontSize: '0.8rem',
+                  color: 'var(--av-text-muted)',
+                }}
+              >
+                <span>
+                  {isEn ? 'Captures' : 'Nembak'}: <strong>{String(view.outcome.matchSummary.totalCaptures ?? 0)}</strong>
+                </span>
+                <span>
+                  {isEn ? 'Extra Turns' : 'Main Lagi'}: <strong>{String(view.outcome.matchSummary.totalExtraTurns ?? 0)}</strong>
+                </span>
+                <span>
+                  {isEn ? 'Longest Chain' : 'Putaran Terpanjang'}: <strong>{String(view.outcome.matchSummary.maxLaps ?? 1)}</strong>
                 </span>
               </div>
-            );
-          })}
-        </div>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 16,
-            flexWrap: 'wrap',
-            fontSize: '0.8rem',
-            color: 'var(--av-text-muted)',
-          }}
-        >
-          <span>
-            {isEn ? 'Captures' : 'Nembak'}: <strong>{String(view.outcome.matchSummary.totalCaptures ?? 0)}</strong>
-          </span>
-          <span>
-            {isEn ? 'Extra Turns' : 'Main Lagi'}: <strong>{String(view.outcome.matchSummary.totalExtraTurns ?? 0)}</strong>
-          </span>
-          <span>
-            {isEn ? 'Longest Chain' : 'Putaran Terpanjang'}: <strong>{String(view.outcome.matchSummary.maxLaps ?? 1)}</strong>
-          </span>
-        </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {onReplay && (
+                  <ArcadeButton
+                    variant="primary"
+                    onClick={() => {
+                      sfx.click();
+                      onReplay();
+                    }}
+                  >
+                    {isEn ? 'Play Again' : 'Main Lagi'}
+                  </ArcadeButton>
+                )}
+                {onExit && (
+                  <ArcadeButton variant="secondary" onClick={onExit}>
+                    {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
+                  </ArcadeButton>
+                )}
+              </div>
+            </div>
+          );
+        })()
+      : null;
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {onReplay && (
-            <ArcadeButton
-              variant="primary"
-              onClick={() => {
-                sfx.click();
-                onReplay();
-              }}
-            >
-              {isEn ? 'Play Again' : 'Main Lagi'}
-            </ArcadeButton>
-          )}
-          {onExit && (
-            <ArcadeButton variant="secondary" onClick={onExit}>
-              {exitLabel ?? (isEn ? 'Back' : 'Kembali')}
-            </ArcadeButton>
-          )}
-        </div>
-      </div>
-    );
+  if (finishedPodium && !is3D) {
+    return finishedPodium;
   }
 
   // Board indices arranged from the viewer's seated perspective:
@@ -331,7 +395,6 @@ export function CongklakStage({
     viewerSeat === 0 ? [14, 13, 12, 11, 10, 9, 8] : [6, 5, 4, 3, 2, 1, 0];
   const rightLumbungPos = viewerSeat === 0 ? CONGKLAK_P0_LUMBUNG : CONGKLAK_P1_LUMBUNG;
   const leftLumbungPos = viewerSeat === 0 ? CONGKLAK_P1_LUMBUNG : CONGKLAK_P0_LUMBUNG;
-  const lastEvent = view.lastEvent;
 
   const board2D = (
     <div
@@ -521,6 +584,87 @@ export function CongklakStage({
     </div>
   );
 
+  if (is3D) {
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: 'clamp(520px, calc(100dvh - 110px), 840px)',
+          minHeight: 380,
+          borderRadius: 18,
+          overflow: 'hidden',
+        }}
+      >
+        <CongklakScene3D
+          view={view}
+          isSpectator={isSpectator}
+          recenterKey={recenterKey}
+          height="100%"
+          minHeight={380}
+          onAction={onAction}
+          onPitClickSound={() => sfx.hit(true)}
+          fallback={board2D}
+          onWebGLContextLost={() => {
+            setWebglSupported(false);
+            setViewMode('2d');
+          }}
+        />
+
+        {!finishedPodium && (
+          <FirstPersonHud
+            turnLabel={turnLabel}
+            timerText={timerText}
+            timerUrgent={timerUrgent}
+            statusText={statusText}
+            isSpectator={isSpectator}
+            locale={locale}
+            onRecenter={() => {
+              sfx.click();
+              setRecenterKey((k) => k + 1);
+            }}
+            onSwitch2D={() => {
+              sfx.click();
+              setViewMode('2d');
+            }}
+          />
+        )}
+
+        {finishedPodium && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(12, 8, 5, 0.56)',
+              backdropFilter: 'blur(6px)',
+              WebkitBackdropFilter: 'blur(6px)',
+              overflowY: 'auto',
+            }}
+          >
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 460,
+                borderRadius: 20,
+                padding: '20px 18px',
+                background: 'rgba(20, 13, 9, 0.9)',
+                border: '1px solid rgba(226, 180, 90, 0.42)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              {finishedPodium}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', width: '100%' }}>
       {/* Top control bar: spectator badge + 3D/2D mode toggle */}
@@ -541,7 +685,7 @@ export function CongklakStage({
         )}
 
         <ViewModeToggle3D
-          mode={webglSupported ? viewMode : '2d'}
+          mode="2d"
           disabled3d={!webglSupported}
           locale={locale}
           onChange={(next) => {
@@ -566,22 +710,8 @@ export function CongklakStage({
         />
       )}
 
-      {/* Main 3D Carved Teak Tabletop or 2D SVG Fallback */}
-      {viewMode === '3d' && webglSupported ? (
-        <CongklakScene3D
-          view={view}
-          isSpectator={isSpectator}
-          onAction={onAction}
-          onPitClickSound={() => sfx.hit(true)}
-          fallback={board2D}
-          onWebGLContextLost={() => {
-            setWebglSupported(false);
-            setViewMode('2d');
-          }}
-        />
-      ) : (
-        board2D
-      )}
+      {/* Classic 2D SVG Carved Teak Board */}
+      {board2D}
 
       {/* Local player (South) score bar */}
       {mePlayer && (

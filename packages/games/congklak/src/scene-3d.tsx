@@ -2,12 +2,18 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { SeatedAvatar3D, TabletopCanvas, TabletopSurface } from '@arenaverse/tabletop-3d';
+import {
+  DiegeticPlaque3D,
+  SeatedAvatar3D,
+  TabletopCanvas,
+  TabletopSurface,
+  makeTextLabelTexture,
+} from '@arenaverse/tabletop-3d';
 import {
   CONGKLAK_P0_LUMBUNG,
   CONGKLAK_P1_LUMBUNG,
+  CONGKLAK_TOTAL_SEEDS,
   toRelativePitIndex,
   type CongklakAction,
   type CongklakPlayerView,
@@ -362,6 +368,246 @@ function PulsingRing({
   );
 }
 
+type CoinVisualState =
+  | 'extra'
+  | 'capture'
+  | 'legal-hover'
+  | 'legal'
+  | 'lumbung'
+  | 'empty'
+  | 'normal';
+
+const COIN_STYLES: Record<
+  CoinVisualState,
+  {
+    bg: string;
+    text: string;
+    border: string;
+    rimColor: string;
+    emissive: string;
+    emissiveBase: number;
+    emissiveAmp: number;
+    pulseSpeed: number;
+  }
+> = {
+  extra: {
+    bg: '#4a2d08',
+    text: '#fef08a',
+    border: '#fde047',
+    rimColor: '#f5d061',
+    emissive: '#eab308',
+    emissiveBase: 0.48,
+    emissiveAmp: 0.36,
+    pulseSpeed: 5.2,
+  },
+  capture: {
+    bg: '#472107',
+    text: '#fde68a',
+    border: '#f59e0b',
+    rimColor: '#e8b54c',
+    emissive: '#d97706',
+    emissiveBase: 0.46,
+    emissiveAmp: 0.34,
+    pulseSpeed: 5.6,
+  },
+  'legal-hover': {
+    bg: '#0c5259',
+    text: '#ecfeff',
+    border: '#67e8f9',
+    rimColor: '#5eead4',
+    emissive: '#14b8a6',
+    emissiveBase: 0.65,
+    emissiveAmp: 0.25,
+    pulseSpeed: 6.2,
+  },
+  legal: {
+    bg: '#0b3d44',
+    text: '#e6fffb',
+    border: '#2dd4bf',
+    rimColor: '#5bc4b8',
+    emissive: '#0d9488',
+    emissiveBase: 0.34,
+    emissiveAmp: 0.22,
+    pulseSpeed: 3.8,
+  },
+  lumbung: {
+    bg: '#2b1608',
+    text: '#fef3c7',
+    border: '#e0b84b',
+    rimColor: '#d4af37',
+    emissive: '#785116',
+    emissiveBase: 0.1,
+    emissiveAmp: 0,
+    pulseSpeed: 0,
+  },
+  empty: {
+    bg: '#1c110a',
+    text: '#9c8364',
+    border: '#6f5530',
+    rimColor: '#7a5c32',
+    emissive: '#000000',
+    emissiveBase: 0,
+    emissiveAmp: 0,
+    pulseSpeed: 0,
+  },
+  normal: {
+    bg: '#241309',
+    text: '#f5e6c8',
+    border: '#b8903c',
+    rimColor: '#c39c44',
+    emissive: '#000000',
+    emissiveBase: 0,
+    emissiveAmp: 0,
+    pulseSpeed: 0,
+  },
+};
+
+function PitCountCoin3D({
+  position,
+  counterRotY,
+  count,
+  isLumbung,
+  isClickable,
+  isHovered,
+  isCapturedPit,
+  isExtraTurnStore,
+}: {
+  position: [number, number, number];
+  counterRotY: number;
+  count: number;
+  isLumbung: boolean;
+  isClickable: boolean;
+  isHovered: boolean;
+  isCapturedPit: boolean;
+  isExtraTurnStore: boolean;
+}) {
+  const radius = isLumbung ? 0.275 : 0.195;
+  const tiltX = isLumbung ? 0.32 : 0.27;
+  const state: CoinVisualState = isExtraTurnStore
+    ? 'extra'
+    : isCapturedPit
+      ? 'capture'
+      : isClickable && isHovered
+        ? 'legal-hover'
+        : isClickable
+          ? 'legal'
+          : isLumbung
+            ? 'lumbung'
+            : count === 0
+              ? 'empty'
+              : 'normal';
+  const style = COIN_STYLES[state];
+
+  const faceTex = useMemo(
+    () =>
+      makeTextLabelTexture({
+        text: String(count),
+        width: 128,
+        height: 128,
+        background: style.bg,
+        textColor: style.text,
+        borderColor: style.border,
+        borderWidth: isLumbung ? 10 : 11,
+        borderRadius: 64,
+        fontSize: count >= 10 ? 58 : 70,
+        fontWeight: 900,
+        paddingX: 8,
+        cacheKey: `congklak-coin:${state}:${isLumbung ? 'L' : 'S'}:${count}`,
+      }),
+    [count, state, style.bg, style.text, style.border, isLumbung],
+  );
+
+  const rimMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const coinRef = useRef<THREE.Group | null>(null);
+  const liftY = 0.03 + radius * Math.sin(tiltX);
+
+  useFrame(({ clock }, delta) => {
+    const t = clock.getElapsedTime();
+    if (rimMatRef.current) {
+      if (style.emissiveAmp > 0) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * style.pulseSpeed);
+        rimMatRef.current.emissiveIntensity = style.emissiveBase + pulse * style.emissiveAmp;
+      } else {
+        rimMatRef.current.emissiveIntensity = style.emissiveBase;
+      }
+    }
+    if (coinRef.current) {
+      const targetY = isHovered ? 0.024 : 0;
+      const alpha = Math.min(1, delta * 14);
+      coinRef.current.position.y += (targetY - coinRef.current.position.y) * alpha;
+    }
+  });
+
+  return (
+    <group position={position} rotation={[0, counterRotY, 0]}>
+      {/* Grounded dark walnut inlaid base ring flush with the teak deck */}
+      <mesh position={[0, 0.018, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[radius * 1.09, radius * 1.16, 0.036, 28]} />
+        <meshStandardMaterial color="#341a0b" roughness={0.5} metalness={0.12} />
+      </mesh>
+
+      {/* Solid brass inner foot under the tilted coin rim */}
+      <mesh position={[0, 0.034, -radius * 0.14]} castShadow receiveShadow>
+        <cylinderGeometry args={[radius * 0.88, radius * 1.0, 0.056, 24]} />
+        <meshStandardMaterial color="#4b2912" roughness={0.44} metalness={0.16} />
+      </mesh>
+
+      {/* Tilted beveled inlaid brass coin body & high-DPI numeral face */}
+      <group ref={coinRef}>
+        <group position={[0, liftY, 0]} rotation={[tiltX, 0, 0]}>
+          {/* Beveled antique brass collar rim */}
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[radius * 1.01, radius * 1.06, 0.044, 32]} />
+            <meshStandardMaterial
+              ref={rimMatRef}
+              color={style.rimColor}
+              metalness={0.82}
+              roughness={0.26}
+              emissive={style.emissive}
+              emissiveIntensity={style.emissiveBase}
+            />
+          </mesh>
+
+          {/* Subtle engraved inner lip ring */}
+          <mesh position={[0, 0.023, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[radius * 0.94, isLumbung ? 0.014 : 0.011, 8, 32]} />
+            <meshStandardMaterial
+              color={style.border}
+              metalness={0.78}
+              roughness={0.24}
+              emissive={style.emissive}
+              emissiveIntensity={style.emissiveBase * 0.65}
+            />
+          </mesh>
+
+          {/* Crisp cached circular CanvasTexture numeral disc */}
+          <mesh position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[radius * 0.92, 32]} />
+            <meshStandardMaterial
+              map={faceTex ?? undefined}
+              color={faceTex ? '#ffffff' : style.bg}
+              roughness={0.5}
+              metalness={0.18}
+              emissive={isClickable || isCapturedPit || isExtraTurnStore ? style.emissive : '#000000'}
+              emissiveIntensity={
+                isExtraTurnStore || isCapturedPit ? 0.24 : isHovered ? 0.32 : isClickable ? 0.16 : 0
+              }
+            />
+          </mesh>
+        </group>
+      </group>
+
+      {/* Generous invisible hit volume over the coin itself for reliable picking */}
+      {isClickable && (
+        <mesh position={[0, liftY + 0.05, 0]}>
+          <cylinderGeometry args={[radius * 1.18, radius * 1.18, 0.18, 16]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 function CarvedBoatHull() {
   const teakTex = useMemo(() => getTeakWoodTexture(), []);
 
@@ -487,6 +733,9 @@ function CarvedBoatHull() {
 export interface CongklakScene3DProps {
   view: CongklakPlayerView;
   isSpectator?: boolean;
+  recenterKey?: number;
+  height?: number | string;
+  minHeight?: number | string;
   onAction: (action: CongklakAction) => void;
   onPitClickSound?: () => void;
   fallback: React.ReactNode;
@@ -496,6 +745,9 @@ export interface CongklakScene3DProps {
 export function CongklakScene3D({
   view,
   isSpectator = false,
+  recenterKey,
+  height = 'clamp(520px, calc(100dvh - 110px), 840px)',
+  minHeight = 380,
   onAction,
   onPitClickSound,
   fallback,
@@ -507,51 +759,78 @@ export function CongklakScene3D({
 
   const viewerSeat: CongklakSeat = view.mySeat ?? 0;
   const oppSeat: CongklakSeat = viewerSeat === 0 ? 1 : 0;
-  const opponent = view.players.find((p) => p.seatIndex === oppSeat);
-  const isMyTurn = !isSpectator && view.phase === 'playing' && view.myPlayerId === view.currentTurnPlayerId;
+  const mePlayer = view.players.find((p) => p.seatIndex === viewerSeat) ?? view.players[0];
+  const opponent = view.players.find((p) => p.seatIndex === oppSeat) ?? view.players[1];
+  const isPlaying = view.phase === 'playing';
+  const isMyTurn = !isSpectator && isPlaying && view.myPlayerId === view.currentTurnPlayerId;
+  const isMeTurnActive = isPlaying && Boolean(mePlayer && view.currentTurnPlayerId === mePlayer.playerId);
+  const isOppTurnActive = isPlaying && Boolean(opponent && view.currentTurnPlayerId === opponent.playerId);
   const legalSet = useMemo(() => new Set(view.legalPitIndices), [view.legalPitIndices]);
+
+  const viewerLumbungPos = viewerSeat === 0 ? CONGKLAK_P0_LUMBUNG : CONGKLAK_P1_LUMBUNG;
+  const oppLumbungPos = oppSeat === 0 ? CONGKLAK_P0_LUMBUNG : CONGKLAK_P1_LUMBUNG;
+  const meLumbung = view.pits[viewerLumbungPos] ?? 0;
+  const oppLumbung = view.pits[oppLumbungPos] ?? 0;
 
   const boardRotY = viewerSeat === 1 ? Math.PI : 0;
   const lastEvent = view.lastEvent;
 
   const isEn = view.locale === 'en';
   const oppStatusPill =
-    opponent && opponent.playerId === view.currentTurnPlayerId
+    opponent && opponent.playerId === view.currentTurnPlayerId && isPlaying
       ? lastEvent?.extraTurn && lastEvent.actorSeat === oppSeat
         ? isEn
-          ? 'EXTRA TURN!'
-          : 'MAIN LAGI!'
+          ? 'EXTRA TURN'
+          : 'MAIN LAGI'
         : isEn
           ? 'THINKING'
           : 'GILIRAN'
-      : undefined;
+      : lastEvent?.capturedCount && lastEvent.actorSeat === oppSeat
+        ? `NEMBAK +${lastEvent.capturedCount}`
+        : undefined;
+
+  const meStatusPill =
+    mePlayer && isMeTurnActive
+      ? lastEvent?.extraTurn && lastEvent.actorSeat === viewerSeat
+        ? isEn
+          ? 'EXTRA TURN'
+          : 'MAIN LAGI'
+        : isEn
+          ? isSpectator
+            ? 'TURN'
+            : 'YOUR TURN'
+          : isSpectator
+            ? 'GILIRAN'
+            : 'GILIRANMU'
+      : lastEvent?.capturedCount && lastEvent.actorSeat === viewerSeat
+        ? `NEMBAK +${lastEvent.capturedCount}`
+        : undefined;
 
   return (
     <div
       style={{
         width: '100%',
-        height: 'min(54vh, 460px)',
-        minHeight: 330,
-        borderRadius: 18,
-        overflow: 'hidden',
-        border: '1px solid rgba(212, 175, 55, 0.34)',
-        boxShadow: '0 20px 44px rgba(2, 6, 23, 0.62)',
+        height,
+        minHeight,
+        position: 'relative',
       }}
     >
       <TabletopCanvas
         fallback={fallback}
-        cameraPosition={[0, 7.6, 8.6]}
-        cameraFov={38}
-        target={[0, 0.25, -0.25]}
-        backgroundColor="#071916"
-        fogNear={17}
-        fogFar={38}
+        showCafeRoom={true}
+        recenterKey={recenterKey}
+        cameraPosition={[0, 4.9, 5.8]}
+        cameraTarget={[0, 0.22, -0.25]}
+        fov={43}
         minPolarAngle={0.3}
-        maxPolarAngle={Math.PI * 0.43}
-        minDistance={6.2}
-        maxDistance={16.5}
+        maxPolarAngle={1.16}
+        minAzimuthAngle={-0.78}
+        maxAzimuthAngle={0.78}
+        minDistance={5.2}
+        maxDistance={13.5}
         height="100%"
-        minHeight={330}
+        minHeight={minHeight}
+        style={{ borderRadius: 18 }}
         onWebGLContextLost={onWebGLContextLost}
       >
         <TabletopSurface
@@ -577,20 +856,49 @@ export function CongklakScene3D({
             </mesh>
           )}
 
-          {/* Opponent seated across the table (North) */}
+          {/* Opponent seated across the table (North) — purely diegetic */}
           {opponent && (
             <SeatedAvatar3D
-              position={[0, 0, -2.38]}
+              position={[0, 0, -2.58]}
               rotationY={0}
               nickname={opponent.nickname}
               avatarConfig={opponent.avatarConfig}
-              isActiveTurn={opponent.playerId === view.currentTurnPlayerId && view.phase === 'playing'}
+              isActiveTurn={isOppTurnActive}
               isBot={opponent.isBot}
-              badge={`${view.pits[oppSeat === 0 ? CONGKLAK_P0_LUMBUNG : CONGKLAK_P1_LUMBUNG] ?? 0}`}
               statusPill={oppStatusPill}
               accentColor="#f59e0b"
+              diegetic={true}
               scale={0.88}
-              nameplateY={2.0}
+            />
+          )}
+
+          {/* Left wooden table rim: Opponent lumbung tally plaque (West) */}
+          {opponent && (
+            <DiegeticPlaque3D
+              position={[-3.85, 0.25, -3.52]}
+              width={2.0}
+              height={0.58}
+              title={opponent.nickname}
+              subtitle={`${oppLumbung} / ${CONGKLAK_TOTAL_SEEDS}`}
+              accentColor="#f59e0b"
+              active={isOppTurnActive}
+              statusPill={oppStatusPill ?? (opponent.isBot ? 'BOT' : undefined)}
+              tiltX={-0.46}
+            />
+          )}
+
+          {/* Right wooden table rim: Local player lumbung tally plaque (East) */}
+          {mePlayer && (
+            <DiegeticPlaque3D
+              position={[3.85, 0.25, -3.52]}
+              width={2.0}
+              height={0.58}
+              title={mePlayer.nickname}
+              subtitle={`${meLumbung} / ${CONGKLAK_TOTAL_SEEDS}`}
+              accentColor="#2dd4bf"
+              active={isMeTurnActive}
+              statusPill={meStatusPill ?? (mePlayer.isBot ? 'BOT' : undefined)}
+              tiltX={-0.46}
             />
           )}
 
@@ -626,9 +934,15 @@ export function CongklakScene3D({
                 onAction({ type: 'SOW', pitIndex: relIdx });
               };
 
-              // Put small-pit count pill outside the rim facing the player's own side
-              const pillZOffset = pit.isLumbung ? 0 : pit.z > 0 ? 0.56 : -0.56;
-              const pillY = pit.isLumbung ? DECK_Y + 0.58 : DECK_Y + 0.22;
+              // Small-pit brass coins sit on the carved rim beside each pit.
+              // Lumbung brass coins sit on the viewer-facing carved rim beside both stores.
+              const coinZOffset = pit.isLumbung
+                ? viewerSeat === 0
+                  ? 0.92
+                  : -0.92
+                : pit.z > 0
+                  ? 0.6
+                  : -0.6;
 
               return (
                 <group
@@ -663,11 +977,41 @@ export function CongklakScene3D({
                   <mesh position={[0, DECK_Y + 0.012, 0]} rotation={[Math.PI / 2, 0, 0]}>
                     <torusGeometry args={[innerRadius + 0.025, pit.isLumbung ? 0.048 : 0.032, 10, 32]} />
                     <meshStandardMaterial
-                      color={isHovered ? '#67e8f9' : pit.isLumbung ? '#e0b84b' : '#b58d34'}
+                      color={
+                        isExtraTurnStore
+                          ? '#fde047'
+                          : isCapturedPit
+                            ? '#f59e0b'
+                            : isHovered
+                              ? '#67e8f9'
+                              : isClickable
+                                ? '#2dd4bf'
+                                : pit.isLumbung
+                                  ? '#e0b84b'
+                                  : '#b58d34'
+                      }
                       metalness={0.78}
                       roughness={0.28}
-                      emissive={isHovered ? '#06b6d4' : '#000000'}
-                      emissiveIntensity={isHovered ? 0.55 : 0}
+                      emissive={
+                        isExtraTurnStore
+                          ? '#eab308'
+                          : isCapturedPit
+                            ? '#d97706'
+                            : isHovered
+                              ? '#06b6d4'
+                              : isClickable
+                                ? '#0d9488'
+                                : '#000000'
+                      }
+                      emissiveIntensity={
+                        isExtraTurnStore || isCapturedPit
+                          ? 0.58
+                          : isHovered
+                            ? 0.65
+                            : isClickable
+                              ? 0.34
+                              : 0
+                      }
                     />
                   </mesh>
 
@@ -679,19 +1023,19 @@ export function CongklakScene3D({
                     </mesh>
                   )}
 
-                  {/* Glowing cyan clickable ring on active player's legal pits */}
+                  {/* Glowing warm cyan/verdigris ring on active player's legal pits */}
                   {isClickable && (
                     <PulsingRing
                       radiusInner={radius * 0.96}
                       radiusOuter={radius * 1.16}
-                      color={isHovered ? '#67e8f9' : '#22d3ee'}
+                      color={isHovered ? '#67e8f9' : '#2dd4bf'}
                       y={DECK_Y + 0.028}
                       speed={isHovered ? 6.5 : 4.2}
                       baseOpacity={isHovered ? 0.85 : 0.55}
                     />
                   )}
 
-                  {/* Warm golden pulse ring on NEMBAK captured pit or Extra Turn lumbung */}
+                  {/* Warm antique gold pulse ring on NEMBAK captured pit or Extra Turn lumbung */}
                   {(isCapturedPit || isExtraTurnStore) && (
                     <PulsingRing
                       radiusInner={radius * 0.94}
@@ -706,56 +1050,17 @@ export function CongklakScene3D({
                   {/* Organic piled cowrie/glass marble seed meshes (capped at 18/pit) */}
                   <SeedMound count={seedCount} pitPos={pit.boardPos} isLumbung={pit.isLumbung} />
 
-                  {/* Crisp numeric count pill */}
-                  <Html
-                    center
-                    distanceFactor={12}
-                    position={[0, pillY, pillZOffset]}
-                    zIndexRange={[8, 0]}
-                    style={{ pointerEvents: 'none' }}
-                  >
-                    <div
-                      style={{
-                        minWidth: pit.isLumbung ? 34 : 24,
-                        padding: pit.isLumbung ? '3px 9px' : '1px 6px',
-                        borderRadius: 999,
-                        textAlign: 'center',
-                        fontFamily: 'ui-sans-serif, system-ui, -apple-system, sans-serif',
-                        fontVariantNumeric: 'tabular-nums',
-                        fontSize: pit.isLumbung ? 13 : 11,
-                        fontWeight: 800,
-                        lineHeight: 1.2,
-                        color: pit.isLumbung
-                          ? '#fef3c7'
-                          : isClickable
-                            ? '#ecfeff'
-                            : '#f8fafc',
-                        background: pit.isLumbung
-                          ? 'rgba(38, 20, 8, 0.92)'
-                          : isClickable
-                            ? 'rgba(8, 51, 68, 0.92)'
-                            : 'rgba(11, 16, 32, 0.85)',
-                        border: isExtraTurnStore
-                          ? '1.5px solid #fde047'
-                          : isCapturedPit
-                            ? '1.5px solid #f59e0b'
-                            : pit.isLumbung
-                              ? '1.5px solid rgba(212, 175, 55, 0.85)'
-                              : isClickable
-                                ? '1.5px solid rgba(34, 211, 238, 0.9)'
-                                : '1px solid rgba(148, 163, 184, 0.35)',
-                        boxShadow: isExtraTurnStore
-                          ? '0 0 12px rgba(253, 224, 71, 0.7)'
-                          : isCapturedPit
-                            ? '0 0 12px rgba(245, 158, 11, 0.75)'
-                            : '0 3px 10px rgba(2, 6, 23, 0.65)',
-                        userSelect: 'none',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {seedCount}
-                    </div>
-                  </Html>
+                  {/* Physical 3D beveled inlaid brass/walnut count coin (clickable with its pit!) */}
+                  <PitCountCoin3D
+                    position={[0, DECK_Y + 0.008, coinZOffset]}
+                    counterRotY={boardRotY}
+                    count={seedCount}
+                    isLumbung={pit.isLumbung}
+                    isClickable={isClickable}
+                    isHovered={isHovered}
+                    isCapturedPit={isCapturedPit}
+                    isExtraTurnStore={isExtraTurnStore}
+                  />
                 </group>
               );
             })}

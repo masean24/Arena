@@ -3,7 +3,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SeatedAvatar3D, TabletopCanvas, TabletopSurface } from '@arenaverse/tabletop-3d';
+import {
+  DiegeticPlaque3D,
+  SeatedAvatar3D,
+  TabletopCanvas,
+  TabletopSurface,
+} from '@arenaverse/tabletop-3d';
 import {
   getLowestEmptyRow,
   type ConnectFourAction,
@@ -53,7 +58,8 @@ const C4_DISC_RADIUS = 0.278;
 const C4_DISC_THICKNESS = 0.19;
 const C4_CAVITY_HALF = 0.128;
 const C4_RACK_BOTTOM_Y = 0.2;
-const C4_RACK_Z = 0.38;
+const C4_RACK_Z = 0.0;
+const C4_SCALE = 0.76;
 
 // Gomoku wooden Goban (local to goban group resting flush on table y = 0)
 const GM_CELL_SPACING = 0.44;
@@ -63,7 +69,18 @@ const GM_SLAB_HEIGHT = 0.46;
 const GM_TOP_Y = GM_FEET_HEIGHT + GM_SLAB_HEIGHT;
 const GM_STONE_RADIUS = 0.196;
 const GM_STONE_HEIGHT = 0.132;
-const GM_GOBAN_Z = 0.28;
+const GM_GOBAN_Z = 0.42;
+const GM_SCALE = 0.68;
+
+// Shared walnut rim top surface (y=0, railHeight=0.2, bevelH=0.05)
+const RIM_TOP_Y = 0.25;
+const RIM_WIDTH = 0.62;
+const C4_TABLE_WIDTH = 9.2;
+const C4_TABLE_DEPTH = 5.6;
+const C4_FRONT_RIM_Z = C4_TABLE_DEPTH / 2 + RIM_WIDTH / 2;
+const GM_TABLE_WIDTH = 9.2;
+const GM_TABLE_DEPTH = 6.8;
+const GM_FRONT_RIM_Z = GM_TABLE_DEPTH / 2 + RIM_WIDTH / 2;
 
 /* -------------------------------------------------------------------------- */
 /*                      Cached Procedural Goban Texture                       */
@@ -516,7 +533,7 @@ function Connect4Rack3D({
   const showHoveredGhost = isMyTurn && hoveredCol !== null && hoveredLandingRow !== -1;
 
   return (
-    <group position={[0, 0, C4_RACK_Z]}>
+    <group position={[0, 0, C4_RACK_Z]} scale={C4_SCALE}>
       {/* Front perforated cobalt wall */}
       <mesh
         geometry={plateGeo}
@@ -885,12 +902,13 @@ interface GoBowlProps {
   position: [number, number, number];
   stoneColor: PieceColor;
   geometry: THREE.LatheGeometry;
+  scale?: number;
 }
 
-function DecorativeGoBowl({ position, stoneColor, geometry }: GoBowlProps) {
+function DecorativeGoBowl({ position, stoneColor, geometry, scale = 1 }: GoBowlProps) {
   const hex = PIECE_HEX[stoneColor];
   return (
-    <group position={position}>
+    <group position={position} scale={scale}>
       {/* Turned dark walnut bowl */}
       <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.62, 0.44, 0.32, 24]} />
@@ -927,6 +945,153 @@ function DecorativeGoBowl({ position, stoneColor, geometry }: GoBowlProps) {
           />
         </mesh>
       ))}
+    </group>
+  );
+}
+
+function RimGoBowl3D({
+  position,
+  stoneColor,
+}: {
+  position: [number, number, number];
+  stoneColor: PieceColor;
+}) {
+  const stoneGeo = useGoStoneGeometry();
+  return <DecorativeGoBowl position={position} stoneColor={stoneColor} geometry={stoneGeo} scale={0.42} />;
+}
+
+function SpareDiscHolder3D({
+  position,
+  rotation = [0, 0, 0],
+  color,
+}: {
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  color: PieceColor;
+}) {
+  const hex = PIECE_HEX[color];
+  const deep = PIECE_DEEP[color];
+  const rim = PIECE_RIM[color];
+  const discOffsets = [-0.36, -0.18, 0, 0.18, 0.36];
+
+  return (
+    <group position={position} rotation={rotation}>
+      {/* Grounded walnut caddy tray resting flush on local y = 0 */}
+      <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.12, 0.09, 0.42]} />
+        <meshStandardMaterial color="#3b2314" roughness={0.46} metalness={0.08} />
+      </mesh>
+      {/* Front & back carved caddy lips */}
+      {([-1, 1] as const).map((side) => (
+        <mesh key={side} position={[0, 0.115, side * 0.175]} castShadow receiveShadow>
+          <boxGeometry args={[1.12, 0.06, 0.07]} />
+          <meshStandardMaterial color="#4e2f1b" roughness={0.4} metalness={0.08} />
+        </mesh>
+      ))}
+      {/* End walnut brackets */}
+      {([-1, 1] as const).map((side) => (
+        <mesh key={`end-${side}`} position={[side * 0.525, 0.135, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.07, 0.1, 0.42]} />
+          <meshStandardMaterial color="#4e2f1b" roughness={0.4} metalness={0.08} />
+        </mesh>
+      ))}
+      {/* Subtle antique brass front inlay bar */}
+      <mesh position={[0, 0.068, 0.214]}>
+        <boxGeometry args={[0.92, 0.02, 0.014]} />
+        <meshStandardMaterial color="#c9a24b" metalness={0.82} roughness={0.26} />
+      </mesh>
+
+      {/* Compact row of 5 glossy angled spare discs matching player color */}
+      {discOffsets.map((dx, idx) => (
+        <group key={idx} position={[dx, 0.215, 0]} rotation={[0.16, Math.PI / 2 - 0.12, 0]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.19, 0.19, 0.11, 24]} />
+            <meshPhysicalMaterial
+              color={hex}
+              roughness={0.2}
+              metalness={0.08}
+              clearcoat={0.78}
+              clearcoatRoughness={0.16}
+            />
+          </mesh>
+          <mesh position={[0, 0, 0.058]}>
+            <torusGeometry args={[0.145, 0.011, 8, 22]} />
+            <meshStandardMaterial color={deep} roughness={0.3} metalness={0.15} />
+          </mesh>
+          <mesh position={[0, 0, 0.057]}>
+            <circleGeometry args={[0.14, 20]} />
+            <meshStandardMaterial color={rim} roughness={0.34} metalness={0.1} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function PlayerColorToken3D({
+  position,
+  color,
+  variant,
+  active,
+}: {
+  position: [number, number, number];
+  color: PieceColor;
+  variant: 'connect4' | 'gomoku';
+  active: boolean;
+}) {
+  const stoneGeo = useGoStoneGeometry();
+  const hex = PIECE_HEX[color];
+  const deep = PIECE_DEEP[color];
+
+  return (
+    <group position={position}>
+      {/* Brass collar bezel resting flush on the wooden rim */}
+      <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.17, 0.19, 0.05, 22]} />
+        <meshStandardMaterial
+          color={active ? '#f0cf79' : '#b8903c'}
+          metalness={0.82}
+          roughness={0.26}
+        />
+      </mesh>
+      {variant === 'connect4' ? (
+        <group position={[0, 0.08, 0]}>
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[0.135, 0.135, 0.068, 24]} />
+            <meshPhysicalMaterial
+              color={hex}
+              emissive={hex}
+              emissiveIntensity={active ? 0.35 : 0.08}
+              roughness={0.18}
+              metalness={0.08}
+              clearcoat={0.8}
+              clearcoatRoughness={0.14}
+            />
+          </mesh>
+          <mesh position={[0, 0.036, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.098, 0.01, 8, 20]} />
+            <meshStandardMaterial color={deep} roughness={0.28} metalness={0.14} />
+          </mesh>
+        </group>
+      ) : (
+        <mesh
+          geometry={stoneGeo}
+          position={[0, 0.04, 0]}
+          scale={[0.76, 0.76, 0.76]}
+          castShadow
+          receiveShadow
+        >
+          <meshPhysicalMaterial
+            color={hex}
+            emissive={hex}
+            emissiveIntensity={active ? 0.35 : 0.08}
+            roughness={0.14}
+            metalness={0.08}
+            clearcoat={0.92}
+            clearcoatRoughness={0.08}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -995,8 +1160,8 @@ function GomokuGoban3D({
   }, [slabMaterials]);
 
   const pickCellFromPoint = (point: THREE.Vector3): { row: number; col: number } | null => {
-    const localX = point.x;
-    const localZ = point.z - GM_GOBAN_Z;
+    const localX = point.x / GM_SCALE;
+    const localZ = (point.z - GM_GOBAN_Z) / GM_SCALE;
     const col = Math.round(localX / GM_CELL_SPACING + (cols - 1) / 2);
     const row = Math.round(localZ / GM_CELL_SPACING + (rows - 1) / 2);
     if (row < 0 || row >= rows || col < 0 || col >= cols) return null;
@@ -1006,6 +1171,7 @@ function GomokuGoban3D({
 
   const p1Color: PieceColor = playerByMark[1]?.color ?? 'coral';
   const p2Color: PieceColor = playerByMark[2]?.color ?? 'cyan';
+  const opponentBowlColor: PieceColor = p1Color === myColor ? p2Color : p1Color;
 
   const footOffsetX = gobanW / 2 - 0.68;
   const footOffsetZ = gobanD / 2 - 0.68;
@@ -1022,7 +1188,7 @@ function GomokuGoban3D({
     view.board[hoveredCell.row]?.[hoveredCell.col] === 0;
 
   return (
-    <group position={[0, 0, GM_GOBAN_Z]}>
+    <group position={[0, 0, GM_GOBAN_Z]} scale={GM_SCALE}>
       {/* 4 traditional turned Goban legs resting flush on tabletop y = 0 */}
       {footCorners.map(([fx, fz], idx) => (
         <mesh key={idx} position={[fx, GM_FEET_HEIGHT / 2, fz]} castShadow receiveShadow>
@@ -1047,9 +1213,12 @@ function GomokuGoban3D({
         <boxGeometry args={[gobanW, GM_SLAB_HEIGHT, gobanD]} />
       </mesh>
 
-      {/* Decorative side Go bowls resting flush on tabletop felt */}
-      <DecorativeGoBowl position={[-gobanW / 2 - 0.92, 0, 1.35]} stoneColor={p1Color} geometry={stoneGeo} />
-      <DecorativeGoBowl position={[gobanW / 2 + 0.92, 0, -1.35]} stoneColor={p2Color} geometry={stoneGeo} />
+      {/* Opponent's turned walnut Go bowl resting on the far-left felt side */}
+      <DecorativeGoBowl
+        position={[-gobanW / 2 - 0.92, 0, -1.25]}
+        stoneColor={opponentBowlColor}
+        geometry={stoneGeo}
+      />
 
       {/* Placed glossy dome-shaped 3D Go stones */}
       {view.board.map((rowArr, row) =>
@@ -1143,6 +1312,7 @@ export interface ConnectFourScene3DProps {
   onPlayClick?: () => void;
   fallback2d: React.ReactNode;
   onWebGLContextLost?: () => void;
+  recenterKey?: number;
 }
 
 export function ConnectFourScene3D({
@@ -1156,6 +1326,7 @@ export function ConnectFourScene3D({
   onPlayClick,
   fallback2d,
   onWebGLContextLost,
+  recenterKey,
 }: ConnectFourScene3DProps): React.ReactElement {
   const isEn = locale === 'en';
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
@@ -1175,6 +1346,11 @@ export function ConnectFourScene3D({
     }
   }, [isMyTurn]);
 
+  const myPlayer = useMemo(() => {
+    if (!view.myPlayerId) return null;
+    return view.players.find((p) => p.playerId === view.myPlayerId) ?? null;
+  }, [view.myPlayerId, view.players]);
+
   const opponent = useMemo(() => {
     if (view.players.length === 0) return null;
     if (view.myPlayerId) {
@@ -1187,6 +1363,10 @@ export function ConnectFourScene3D({
     opponent !== null && view.phase === 'playing' && opponent.playerId === view.currentTurnPlayerId;
 
   const isGomoku = view.variant === 'gomoku';
+  const plaqueTitle = myPlayer?.nickname ?? (isEn ? 'Spectator' : 'Penonton');
+  const plaqueSubtitle = `${view.moveCount} ${isEn ? 'moves' : 'langkah'}`;
+  const activeTurnPill = isMyTurn ? (isEn ? 'TURN' : 'GILIRAN') : undefined;
+  const opponentStatusPill = opponentIsActive ? (isEn ? 'TURN' : 'GILIRAN') : undefined;
 
   const handleDropColumn = (col: number) => {
     onPlayClick?.();
@@ -1199,133 +1379,153 @@ export function ConnectFourScene3D({
   };
 
   return (
-    <div
+    <TabletopCanvas
+      fallback={fallback2d}
+      onWebGLContextLost={onWebGLContextLost}
+      backgroundColor="#120b08"
+      showCafeRoom={true}
+      recenterKey={recenterKey}
+      cameraPosition={isGomoku ? [0, 5.2, 6.2] : [0, 3.8, 7.6]}
+      cameraTarget={isGomoku ? [0, 0.2, -0.2] : [0, 1.45, 0]}
+      cameraFov={isGomoku ? 56 : 52}
+      minPolarAngle={isGomoku ? 0.28 : 0.42}
+      maxPolarAngle={isGomoku ? 1.18 : 1.38}
+      minAzimuthAngle={isGomoku ? -0.68 : -0.62}
+      maxAzimuthAngle={isGomoku ? 0.68 : 0.62}
+      minDistance={isGomoku ? 4.2 : 5.0}
+      maxDistance={isGomoku ? 12.5 : 12.0}
+      height="100%"
+      minHeight={360}
       style={{
-        position: 'relative',
-        width: '100%',
-        maxWidth: isGomoku ? 740 : 760,
-        height: 'clamp(360px, 56vh, 520px)',
         borderRadius: 20,
-        overflow: 'hidden',
-        border: '1px solid rgba(148, 163, 184, 0.28)',
-        boxShadow: '0 22px 48px rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-        background: '#0b1020',
-        boxSizing: 'border-box',
+        border: '1px solid rgba(226, 180, 90, 0.28)',
       }}
     >
-      <TabletopCanvas
-        fallback={fallback2d}
-        onWebGLContextLost={onWebGLContextLost}
-        backgroundColor="#0b1020"
-        cameraPosition={isGomoku ? [0, 7.8, 8.2] : [0, 4.4, 10.6]}
-        target={isGomoku ? [0, 0.25, -0.35] : [0, 2.25, 0]}
-        cameraFov={38}
-        minPolarAngle={isGomoku ? 0.18 : 0.22}
-        maxPolarAngle={isGomoku ? Math.PI * 0.42 : Math.PI * 0.48}
-        minDistance={isGomoku ? 4.8 : 6.0}
-        maxDistance={isGomoku ? 16 : 18}
-        height="100%"
-        minHeight={360}
-      >
-        {isGomoku ? (
-          <TabletopSurface
-            width={10.4}
-            depth={10.6}
-            feltColor="#12382c"
-            feltBorderColor="#0a221b"
-            rimColor="#5c3a21"
-            brassColor="#d4af37"
-          >
-            <GomokuGoban3D
-              view={view}
-              isMyTurn={isMyTurn}
-              myColor={myColor}
-              winSet={winSet}
-              playerByMark={playerByMark}
-              hoveredCell={hoveredCell}
-              setHoveredCell={setHoveredCell}
-              onPlaceStone={handlePlaceStone}
+      {isGomoku ? (
+        <TabletopSurface
+          width={GM_TABLE_WIDTH}
+          depth={GM_TABLE_DEPTH}
+          railWidth={RIM_WIDTH}
+          feltColor="#12382c"
+          feltBorderColor="#0a221b"
+          rimColor="#5c3a21"
+          brassColor="#d4af37"
+        >
+          <GomokuGoban3D
+            view={view}
+            isMyTurn={isMyTurn}
+            myColor={myColor}
+            winSet={winSet}
+            playerByMark={playerByMark}
+            hoveredCell={hoveredCell}
+            setHoveredCell={setHoveredCell}
+            onPlaceStone={handlePlaceStone}
+          />
+
+          {/* Opponent seated directly across the Goban (diegetic 3D plaque, zero HTML bubbles) */}
+          {opponent && (
+            <SeatedAvatar3D
+              position={[0, 0, -3.1]}
+              rotationY={0}
+              nickname={opponent.nickname}
+              avatarConfig={opponent.avatarConfig}
+              isActiveTurn={opponentIsActive}
+              isBot={opponent.isBot}
+              accentColor={PIECE_HEX[opponent.color]}
+              statusPill={opponentStatusPill}
+              diegetic={true}
+              scale={0.95}
             />
+          )}
 
-            {opponent && (
-              <SeatedAvatar3D
-                position={[0, 0, -4.32]}
-                rotationY={0}
-                nickname={opponent.nickname}
-                avatarConfig={opponent.avatarConfig}
-                isActiveTurn={opponentIsActive}
-                isBot={opponent.isBot}
-                accentColor={PIECE_HEX[opponent.color]}
-                statusPill={
-                  opponentIsActive ? (isEn ? 'Thinking...' : 'Berpikir...') : undefined
-                }
-                scale={0.95}
-                nameplateY={2.05}
-              />
-            )}
-          </TabletopSurface>
-        ) : (
-          <TabletopSurface
-            width={10.4}
-            depth={6.8}
-            feltColor="#132338"
-            feltBorderColor="#0b1626"
-            rimColor="#5c3a21"
-            brassColor="#d4af37"
-          >
-            <Connect4Rack3D
-              view={view}
-              isMyTurn={isMyTurn}
-              myColor={myColor}
-              winSet={winSet}
-              playerByMark={playerByMark}
-              hoveredCol={hoveredCol}
-              setHoveredCol={setHoveredCol}
-              onDropColumn={handleDropColumn}
+          {/* Player's physical turn & move-counter plaque on the front-left wooden rim */}
+          <DiegeticPlaque3D
+            position={[-2.15, RIM_TOP_Y, GM_FRONT_RIM_Z]}
+            rotation={[0, 0.24, 0]}
+            width={1.54}
+            height={0.46}
+            title={plaqueTitle}
+            subtitle={plaqueSubtitle}
+            accentColor={PIECE_HEX[myColor]}
+            active={isMyTurn}
+            statusPill={activeTurnPill}
+            tiltX={-0.72}
+          />
+          <PlayerColorToken3D
+            position={[-1.14, RIM_TOP_Y, GM_FRONT_RIM_Z]}
+            color={myColor}
+            variant="gomoku"
+            active={isMyTurn}
+          />
+
+          {/* Compact Go bowl matching your stone color on the front-right wooden rim */}
+          <RimGoBowl3D position={[2.15, RIM_TOP_Y, GM_FRONT_RIM_Z]} stoneColor={myColor} />
+        </TabletopSurface>
+      ) : (
+        <TabletopSurface
+          width={C4_TABLE_WIDTH}
+          depth={C4_TABLE_DEPTH}
+          railWidth={RIM_WIDTH}
+          feltColor="#132338"
+          feltBorderColor="#0b1626"
+          rimColor="#5c3a21"
+          brassColor="#d4af37"
+        >
+          <Connect4Rack3D
+            view={view}
+            isMyTurn={isMyTurn}
+            myColor={myColor}
+            winSet={winSet}
+            playerByMark={playerByMark}
+            hoveredCol={hoveredCol}
+            setHoveredCol={setHoveredCol}
+            onDropColumn={handleDropColumn}
+          />
+
+          {/* Opponent seated eye-to-eye across the café table behind the standing rack */}
+          {opponent && (
+            <SeatedAvatar3D
+              position={[0, 0, -2.15]}
+              rotationY={0}
+              nickname={opponent.nickname}
+              avatarConfig={opponent.avatarConfig}
+              isActiveTurn={opponentIsActive}
+              isBot={opponent.isBot}
+              accentColor={PIECE_HEX[opponent.color]}
+              statusPill={opponentStatusPill}
+              diegetic={true}
+              scale={1.12}
             />
+          )}
 
-            {opponent && (
-              <SeatedAvatar3D
-                position={[3.35, 0, -2.05]}
-                rotationY={-0.36}
-                nickname={opponent.nickname}
-                avatarConfig={opponent.avatarConfig}
-                isActiveTurn={opponentIsActive}
-                isBot={opponent.isBot}
-                accentColor={PIECE_HEX[opponent.color]}
-                statusPill={
-                  opponentIsActive ? (isEn ? 'Thinking...' : 'Berpikir...') : undefined
-                }
-                scale={0.95}
-                nameplateY={2.1}
-              />
-            )}
-          </TabletopSurface>
-        )}
-      </TabletopCanvas>
+          {/* Player's physical turn & move-counter plaque on the front-left wooden rim */}
+          <DiegeticPlaque3D
+            position={[-2.05, RIM_TOP_Y, C4_FRONT_RIM_Z]}
+            rotation={[0, 0.22, 0]}
+            width={1.54}
+            height={0.46}
+            title={plaqueTitle}
+            subtitle={plaqueSubtitle}
+            accentColor={PIECE_HEX[myColor]}
+            active={isMyTurn}
+            statusPill={activeTurnPill}
+            tiltX={-0.52}
+          />
+          <PlayerColorToken3D
+            position={[-1.04, RIM_TOP_Y, C4_FRONT_RIM_Z]}
+            color={myColor}
+            variant="connect4"
+            active={isMyTurn}
+          />
 
-      {/* Subtle corner camera hint */}
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          bottom: 10,
-          right: 12,
-          padding: '4px 9px',
-          borderRadius: 999,
-          background: 'rgba(11, 16, 32, 0.72)',
-          border: '1px solid rgba(148, 163, 184, 0.22)',
-          color: 'rgba(226, 232, 240, 0.72)',
-          fontSize: '0.68rem',
-          fontWeight: 600,
-          letterSpacing: '0.01em',
-          pointerEvents: 'none',
-          backdropFilter: 'blur(6px)',
-          WebkitBackdropFilter: 'blur(6px)',
-        }}
-      >
-        {isEn ? 'Drag to orbit · Scroll to zoom' : 'Seret untuk putar · Gulir untuk zoom'}
-      </div>
-    </div>
+          {/* Compact spare-disc holder matching your disc color on the front-right wooden rim */}
+          <SpareDiscHolder3D
+            position={[2.05, RIM_TOP_Y, C4_FRONT_RIM_Z]}
+            rotation={[0, -0.22, 0]}
+            color={myColor}
+          />
+        </TabletopSurface>
+      )}
+    </TabletopCanvas>
   );
 }

@@ -5,6 +5,8 @@ import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  DiegeticButton3D,
+  DiegeticPlaque3D,
   SeatedAvatar3D,
   TabletopCanvas,
   TabletopSurface,
@@ -31,9 +33,14 @@ const TILE_TOP_Y = BOARD_SURFACE_Y + TILE_H; // 0.275
 const YARD_DECK_H = 0.072;
 const PYRAMID_H = 0.14;
 
-const DIE_SIZE = 0.88;
-const DIE_TRAY_POS: [number, number, number] = [4.62, 0, 2.5];
-const DIE_REST_Y = 0.055 + DIE_SIZE / 2;
+const DIE_SIZE = 0.78;
+const DIE_TRAY_POS: [number, number, number] = [4.35, 0, 2.25];
+const DIE_TRAY_ROT: [number, number, number] = [0, -0.34, 0];
+const DIE_FLOOR_Y = 0.068;
+const DIE_REST_Y = DIE_FLOOR_Y + DIE_SIZE / 2;
+
+const MY_PLAQUE_POS: [number, number, number] = [-4.38, 0.02, 2.15];
+const MY_PLAQUE_ROT: [number, number, number] = [0, 0.34, 0];
 
 function gridToWorld(gx: number, gy: number): [number, number] {
   return [(gx + 0.5 - GRID_HALF) * CELL, (gy + 0.5 - GRID_HALF) * CELL];
@@ -694,14 +701,14 @@ function LudoPawn3D({
 
 const PIP_OFFSETS: Record<number, readonly [number, number][]> = {
   1: [[0, 0]],
-  2: [[-0.22, -0.22], [0.22, 0.22]],
-  3: [[-0.22, -0.22], [0, 0], [0.22, 0.22]],
-  4: [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]],
-  5: [[-0.22, -0.22], [0.22, -0.22], [0, 0], [-0.22, 0.22], [0.22, 0.22]],
+  2: [[-0.195, -0.195], [0.195, 0.195]],
+  3: [[-0.195, -0.195], [0, 0], [0.195, 0.195]],
+  4: [[-0.195, -0.195], [0.195, -0.195], [-0.195, 0.195], [0.195, 0.195]],
+  5: [[-0.195, -0.195], [0.195, -0.195], [0, 0], [-0.195, 0.195], [0.195, 0.195]],
   6: [
-    [-0.22, -0.25], [0.22, -0.25],
-    [-0.22, 0], [0.22, 0],
-    [-0.22, 0.25], [0.22, 0.25],
+    [-0.195, -0.22], [0.195, -0.22],
+    [-0.195, 0], [0.195, 0],
+    [-0.195, 0.22], [0.195, 0.22],
   ],
 };
 
@@ -716,7 +723,7 @@ function DieFacePips({
 }) {
   const half = DIE_SIZE / 2 + 0.003;
   const pips = PIP_OFFSETS[value] ?? [];
-  const r = value === 1 ? 0.095 : 0.068;
+  const r = value === 1 ? 0.084 : 0.06;
 
   const transform: { pos: [number, number, number]; rot: [number, number, number] } =
     face === '+Y'
@@ -738,9 +745,9 @@ function DieFacePips({
           {/* Faint recessed bevel ring */}
           <mesh position={[0, -0.004, 0]}>
             <cylinderGeometry args={[r * 1.14, r * 1.06, 0.008, 16]} />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.6} metalness={0.05} />
+            <meshStandardMaterial color="#d6cbb8" roughness={0.6} metalness={0.05} />
           </mesh>
-          {/* Crisp dark (or coral-red on 6) pip */}
+          {/* Crisp espresso (or coral-red on 6) pip */}
           <mesh position={[0, 0.001, 0]}>
             <cylinderGeometry args={[r, r * 0.96, 0.012, 16]} />
             <meshStandardMaterial color={pipColor} roughness={0.35} metalness={0.1} />
@@ -751,18 +758,25 @@ function DieFacePips({
   );
 }
 
+const TRAY_STUDS = Array.from({ length: 8 }, (_, i) => {
+  const angle = (i / 8) * Math.PI * 2 + Math.PI / 8;
+  return [Math.cos(angle) * 0.848, Math.sin(angle) * 0.848] as [number, number];
+});
+
 interface LudoDie3DProps {
   value: number | null;
   canRoll: boolean;
+  locale: 'id' | 'en';
   onRoll: () => void;
   onHoverChange: (hovered: boolean) => void;
 }
 
-function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
+function LudoDie3D({ value, canRoll, locale, onRoll, onHoverChange }: LudoDie3DProps) {
   // NEVER bind JSX `position` or `rotation` on the useFrame-animated group ref!
   const dieRef = useRef<THREE.Group | null>(null);
   const trayRingRef = useRef<THREE.Mesh | null>(null);
   const trayMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const trayRimMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const spinTimeRef = useRef(0);
   const lastValueRef = useRef<number | null>(value);
   const settledFaceRef = useRef<number>(value ?? 6);
@@ -777,6 +791,13 @@ function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
     lastValueRef.current = value;
   }, [value]);
 
+  useEffect(() => {
+    if (!canRoll && hovered) {
+      setHovered(false);
+      onHoverChange(false);
+    }
+  }, [canRoll, hovered, onHoverChange]);
+
   useFrame(({ clock }, delta) => {
     const g = dieRef.current;
     if (!g) return;
@@ -787,7 +808,7 @@ function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
     if (spinTimeRef.current > 0) {
       spinTimeRef.current = Math.max(0, spinTimeRef.current - dt);
       const progress = 1 - spinTimeRef.current / 0.62;
-      const bounce = Math.sin(progress * Math.PI) * 0.72 * (1 - progress * 0.35);
+      const bounce = Math.sin(progress * Math.PI) * 0.68 * (1 - progress * 0.35);
       g.position.y = DIE_REST_Y + bounce;
       g.rotation.x += dt * (15 * (1 - progress * 0.6));
       g.rotation.y += dt * (11 * (1 - progress * 0.6));
@@ -801,50 +822,148 @@ function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
       g.rotation.z += normalizeAngleDiff(target[2], g.rotation.z) * lerp;
 
       const floatOffset = canRoll
-        ? (hovered ? 0.14 : 0.07) + Math.sin(t * 4.5) * 0.045
+        ? (hovered ? 0.13 : 0.065) + Math.sin(t * 4.5) * 0.042
         : 0;
       g.position.y += (DIE_REST_Y + floatOffset - g.position.y) * lerp;
     }
 
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4.6);
+
     if (trayRingRef.current && trayMatRef.current) {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-      const s = canRoll ? (hovered ? 1.07 : 1.0) + pulse * 0.05 : 1.0;
+      const s = canRoll ? (hovered ? 1.06 : 1.0) + pulse * 0.055 : 1.0;
       trayRingRef.current.scale.set(s, s, 1);
-      trayMatRef.current.opacity = canRoll ? 0.55 + pulse * 0.4 : 0.18;
+      trayMatRef.current.opacity = canRoll ? 0.52 + pulse * 0.42 : 0.16;
+    }
+
+    if (trayRimMatRef.current) {
+      trayRimMatRef.current.emissiveIntensity = canRoll
+        ? (hovered ? 0.95 : 0.45) + pulse * 0.65
+        : 0.06;
     }
   });
 
-  const handleClick = (e: { stopPropagation: () => void }) => {
+  const triggerRoll = () => {
     if (!canRoll) return;
-    e.stopPropagation();
     spinTimeRef.current = 0.68;
     sfx.click();
     onRoll();
   };
 
+  const handleClick = (e: { stopPropagation: () => void }) => {
+    if (!canRoll) return;
+    e.stopPropagation();
+    triggerRoll();
+  };
+
   return (
-    <group position={DIE_TRAY_POS}>
-      {/* Sleek recessed brass-trimmed dice tray pad */}
-      <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.92, 0.98, 0.05, 32]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.5} metalness={0.35} />
-      </mesh>
-      <mesh position={[0, 0.052, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.9, 0.028, 10, 40]} />
-        <meshStandardMaterial color="#d4af37" metalness={0.78} roughness={0.26} />
+    <group position={DIE_TRAY_POS} rotation={DIE_TRAY_ROT}>
+      {/* Grounded walnut outer base */}
+      <mesh position={[0, 0.036, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.84, 0.89, 0.072, 32]} />
+        <meshStandardMaterial color="#3a2315" roughness={0.46} metalness={0.08} />
       </mesh>
 
-      {/* Active roll prompt ring */}
+      {/* Tactile oxblood-saddle leather inner pad */}
+      <mesh position={[0, 0.06, 0]} receiveShadow>
+        <cylinderGeometry args={[0.72, 0.72, 0.016, 32]} />
+        <meshStandardMaterial color="#422017" roughness={0.86} metalness={0.04} />
+      </mesh>
+
+      {/* Subtle gold leather stitching ring */}
+      <mesh position={[0, 0.069, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.635, 0.654, 36]} />
+        <meshStandardMaterial
+          color="#c9a24b"
+          roughness={0.55}
+          metalness={0.35}
+          transparent
+          opacity={0.62}
+        />
+      </mesh>
+
+      {/* Inner leather wall liner */}
+      <mesh position={[0, 0.132, 0]}>
+        <cylinderGeometry args={[0.72, 0.72, 0.128, 32, 1, true]} />
+        <meshStandardMaterial
+          color="#2c1510"
+          roughness={0.88}
+          metalness={0.04}
+          side={THREE.BackSide}
+        />
+      </mesh>
+
+      {/* Outer walnut tray wall */}
+      <mesh position={[0, 0.132, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.84, 0.84, 0.138, 32, 1, true]} />
+        <meshStandardMaterial color="#422717" roughness={0.44} metalness={0.08} />
+      </mesh>
+
+      {/* Brushed antique brass top rim (pulses warm gold when canRoll) */}
+      <mesh position={[0, 0.2, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <torusGeometry args={[0.78, 0.066, 14, 40]} />
+        <meshStandardMaterial
+          ref={trayRimMatRef}
+          color="#d9b252"
+          emissive="#f5c762"
+          emissiveIntensity={canRoll ? 0.8 : 0.06}
+          metalness={0.82}
+          roughness={0.22}
+        />
+      </mesh>
+
+      {/* Subtle brass perimeter studs */}
+      {TRAY_STUDS.map(([sx, sz], idx) => (
+        <mesh key={idx} position={[sx, 0.125, sz]}>
+          <sphereGeometry args={[0.024, 8, 8]} />
+          <meshStandardMaterial color="#e2be67" metalness={0.85} roughness={0.22} />
+        </mesh>
+      ))}
+
+      {/* Active warm-gold roll pulse ring on felt around tray */}
       <mesh ref={trayRingRef} position={[0, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[1.0, 1.14, 40]} />
+        <ringGeometry args={[0.92, 1.09, 40]} />
         <meshBasicMaterial
           ref={trayMatRef}
-          color={canRoll ? (hovered ? '#fde047' : '#38bdf8') : '#64748b'}
+          color={canRoll ? (hovered ? '#fef08a' : '#f5c762') : '#8f6c2f'}
           transparent
-          opacity={canRoll ? 0.85 : 0.18}
+          opacity={canRoll ? 0.82 : 0.16}
           side={THREE.DoubleSide}
         />
       </mesh>
+
+      {/* Generous invisible hit cylinder for effortless desktop & mobile rolls */}
+      {canRoll && (
+        <mesh
+          position={[0, 0.42, 0]}
+          onClick={handleClick}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            setHovered(true);
+            onHoverChange(true);
+          }}
+          onPointerOut={() => {
+            setHovered(false);
+            onHoverChange(false);
+          }}
+        >
+          <cylinderGeometry args={[0.9, 0.9, 0.88, 20]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      )}
+
+      {/* Physical brass ROLL / KOCOK button placed cleanly beside the tray */}
+      {canRoll && (
+        <DiegeticButton3D
+          position={[-0.08, 0.01, -1.24]}
+          width={1.26}
+          depth={0.48}
+          height={0.14}
+          label={locale === 'en' ? 'ROLL' : 'KOCOK'}
+          variant="gold"
+          active
+          onClick={triggerRoll}
+        />
+      )}
 
       {/* Animated tumbling die (no JSX position/rotation props!) */}
       <group
@@ -864,28 +983,28 @@ function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
       >
         <RoundedBox
           args={[DIE_SIZE, DIE_SIZE, DIE_SIZE]}
-          radius={0.13}
+          radius={0.115}
           smoothness={4}
           castShadow
           receiveShadow
         >
           <meshPhysicalMaterial
-            color="#f8fafc"
-            emissive={canRoll && hovered ? '#38bdf8' : '#000000'}
-            emissiveIntensity={canRoll && hovered ? 0.14 : 0}
+            color="#faf5ea"
+            emissive={canRoll ? (hovered ? '#fde68a' : '#d9aa4e') : '#000000'}
+            emissiveIntensity={canRoll ? (hovered ? 0.22 : 0.08) : 0}
             roughness={0.16}
             metalness={0.04}
-            clearcoat={0.92}
-            clearcoatRoughness={0.09}
+            clearcoat={0.94}
+            clearcoatRoughness={0.08}
           />
         </RoundedBox>
 
-        <DieFacePips value={1} face="+Y" pipColor="#0f172a" />
-        <DieFacePips value={6} face="-Y" pipColor="#ff4d6d" />
-        <DieFacePips value={2} face="+Z" pipColor="#0f172a" />
-        <DieFacePips value={5} face="-Z" pipColor="#0f172a" />
-        <DieFacePips value={3} face="+X" pipColor="#0f172a" />
-        <DieFacePips value={4} face="-X" pipColor="#0f172a" />
+        <DieFacePips value={1} face="+Y" pipColor="#1e1510" />
+        <DieFacePips value={6} face="-Y" pipColor="#e11d48" />
+        <DieFacePips value={2} face="+Z" pipColor="#1e1510" />
+        <DieFacePips value={5} face="-Z" pipColor="#1e1510" />
+        <DieFacePips value={3} face="+X" pipColor="#1e1510" />
+        <DieFacePips value={4} face="-X" pipColor="#1e1510" />
       </group>
     </group>
   );
@@ -897,7 +1016,9 @@ function LudoDie3D({ value, canRoll, onRoll, onHoverChange }: LudoDie3DProps) {
 
 export interface LudoScene3DProps {
   view: LudoPlayerView;
+  locale: 'id' | 'en';
   isSpectator: boolean;
+  recenterKey?: number;
   onAction: (action: LudoAction) => void;
   fallback: React.ReactNode;
   hex: Record<LudoColor, string>;
@@ -917,7 +1038,9 @@ export interface LudoScene3DProps {
 
 export function LudoScene3D({
   view,
+  locale,
   isSpectator,
+  recenterKey,
   onAction,
   fallback,
   hex,
@@ -929,9 +1052,18 @@ export function LudoScene3D({
   tokenGridPos,
   onWebGLContextLost,
 }: LudoScene3DProps): React.ReactElement {
-  const isMyTurn = !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
+  const isActiveMatch = view.phase !== 'finished';
+  const isMyTurn = isActiveMatch && !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
   const canRoll = isMyTurn && view.turnSubPhase === 'roll';
   const [pointerActive, setPointerActive] = useState(false);
+
+  const myPlayer = useMemo(
+    () => (!isSpectator ? view.players.find((p) => p.playerId === view.myPlayerId) : undefined),
+    [isSpectator, view.players, view.myPlayerId],
+  );
+  const myFinished = myPlayer
+    ? myPlayer.tokens.filter((t) => t === LUDO_FINISH_PROGRESS).length
+    : 0;
 
   const pawnGeo = useMemo(() => createPawnLatheGeometry(), []);
   useEffect(() => {
@@ -1033,35 +1165,37 @@ export function LudoScene3D({
     });
   }, [view, isMyTurn, tokenGridPos]);
 
-  // Seat opponent avatars around North, East, and West table edges
+  // Seat opponent avatars around North, East, and West table edges with clear room for dice tray & plaque
   const opponentSeats = useMemo(() => {
-    const others = view.players.filter((p) => p.playerId !== view.myPlayerId);
+    const others = isSpectator
+      ? view.players
+      : view.players.filter((p) => p.playerId !== view.myPlayerId);
     const seatLayout =
       others.length === 1
-        ? [{ pos: [0, 0, -4.35] as [number, number, number], rotY: 0 }]
+        ? [{ pos: [0, 0, -4.3] as [number, number, number], rotY: 0 }]
         : others.length === 2
           ? [
-              { pos: [-4.95, 0, -0.15] as [number, number, number], rotY: Math.PI / 2 },
-              { pos: [4.95, 0, -0.15] as [number, number, number], rotY: -Math.PI / 2 },
+              { pos: [-4.95, 0, -0.75] as [number, number, number], rotY: Math.PI / 2 },
+              { pos: [4.95, 0, -0.75] as [number, number, number], rotY: -Math.PI / 2 },
             ]
           : others.length === 3
             ? [
-                { pos: [-4.95, 0, -0.15] as [number, number, number], rotY: Math.PI / 2 },
-                { pos: [0, 0, -4.35] as [number, number, number], rotY: 0 },
-                { pos: [4.95, 0, -0.15] as [number, number, number], rotY: -Math.PI / 2 },
+                { pos: [-4.95, 0, -0.75] as [number, number, number], rotY: Math.PI / 2 },
+                { pos: [0, 0, -4.3] as [number, number, number], rotY: 0 },
+                { pos: [4.95, 0, -0.75] as [number, number, number], rotY: -Math.PI / 2 },
               ]
             : [
-                { pos: [-4.95, 0, -1.65] as [number, number, number], rotY: Math.PI / 2 },
-                { pos: [0, 0, -4.35] as [number, number, number], rotY: 0 },
-                { pos: [4.95, 0, -1.65] as [number, number, number], rotY: -Math.PI / 2 },
-                { pos: [-4.95, 0, 2.25] as [number, number, number], rotY: Math.PI / 2 },
+                { pos: [-4.95, 0, -0.75] as [number, number, number], rotY: Math.PI / 2 },
+                { pos: [0, 0, -4.3] as [number, number, number], rotY: 0 },
+                { pos: [4.95, 0, -0.75] as [number, number, number], rotY: -Math.PI / 2 },
+                { pos: [-4.85, 0, 2.0] as [number, number, number], rotY: Math.PI / 2 },
               ];
 
     return others.map((player, idx) => ({
       player,
-      seat: seatLayout[idx] ?? { pos: [0, 0, -4.35] as [number, number, number], rotY: 0 },
+      seat: seatLayout[idx] ?? { pos: [0, 0, -4.3] as [number, number, number], rotY: 0 },
     }));
-  }, [view.players, view.myPlayerId]);
+  }, [isSpectator, view.players, view.myPlayerId]);
 
   const handleHoverChange = (hovered: boolean) => {
     setPointerActive(hovered);
@@ -1071,36 +1205,40 @@ export function LudoScene3D({
     <div
       style={{
         width: '100%',
-        height: 490,
+        height: '100%',
+        minHeight: 420,
         borderRadius: 20,
         overflow: 'hidden',
-        border: '2px solid rgba(255,255,255,0.14)',
-        boxShadow: '0 22px 48px rgba(0,0,0,0.62)',
-        background: '#0b1020',
+        background: '#120b08',
         cursor: pointerActive ? 'pointer' : 'grab',
       }}
     >
       <TabletopCanvas
         fallback={fallback}
-        cameraPosition={[0.35, 9.2, 8.9]}
-        cameraFov={39}
-        target={[0.25, 0.15, 0.05]}
-        backgroundColor="#0b1020"
-        fogNear={22}
-        fogFar={50}
-        minPolarAngle={0.2}
-        maxPolarAngle={Math.PI * 0.43}
-        minDistance={6}
-        maxDistance={22}
+        showCafeRoom={true}
+        recenterKey={recenterKey}
+        cameraPosition={[0, 5.4, 6.8]}
+        cameraTarget={[0, 0.25, -0.15]}
+        fov={44}
+        backgroundColor="#120b08"
+        fogNear={15}
+        fogFar={36}
+        minPolarAngle={0.28}
+        maxPolarAngle={1.18}
+        minAzimuthAngle={-0.85}
+        maxAzimuthAngle={0.85}
+        minDistance={4.2}
+        maxDistance={15}
         height="100%"
         minHeight={420}
+        style={{ border: 'none', borderRadius: 20, boxShadow: 'none' }}
         onWebGLContextLost={onWebGLContextLost}
       >
         <TabletopSurface
           width={12.0}
           depth={10.2}
-          feltColor="#142238"
-          feltBorderColor="#0d1729"
+          feltColor="#132e26"
+          feltBorderColor="#0d211b"
           rimColor="#4a2f1c"
           brassColor="#d4af37"
           y={0}
@@ -1129,9 +1267,25 @@ export function LudoScene3D({
           <LudoDie3D
             value={view.diceValue}
             canRoll={canRoll}
+            locale={locale}
             onRoll={() => onAction({ type: 'ROLL_DICE' })}
             onHoverChange={handleHoverChange}
           />
+
+          {/* Subtle front-left wooden & brass rim plaque for your own seat */}
+          {myPlayer && (
+            <DiegeticPlaque3D
+              position={MY_PLAQUE_POS}
+              rotation={MY_PLAQUE_ROT}
+              width={1.48}
+              height={0.48}
+              title={myPlayer.nickname}
+              subtitle={`${myFinished}/4`}
+              accentColor={hex[myPlayer.color]}
+              active={isMyTurn}
+              tiltX={-0.52}
+            />
+          )}
 
           {opponentSeats.map(({ player, seat }) => {
             const finished = player.tokens.filter((t) => t === LUDO_FINISH_PROGRESS).length;
@@ -1142,12 +1296,12 @@ export function LudoScene3D({
                 rotationY={seat.rotY}
                 nickname={player.nickname}
                 avatarConfig={player.avatarConfig}
-                isActiveTurn={player.playerId === view.currentTurnPlayerId}
+                isActiveTurn={isActiveMatch && player.playerId === view.currentTurnPlayerId}
                 isBot={player.isBot}
                 badge={`${finished}/4`}
                 accentColor={hex[player.color]}
+                diegetic={true}
                 scale={0.85}
-                nameplateY={2.0}
               />
             );
           })}

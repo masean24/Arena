@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
-import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
+import { FirstPersonHud, ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { Dices, Trophy } from 'lucide-react';
 import {
   LUDO_FINISH_PROGRESS,
@@ -130,6 +130,7 @@ export function LudoClassicStage({
   const prevEventRef = useRef(view.lastEvent);
   const [webglSupported, setWebglSupported] = useState(true);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [recenterKey, setRecenterKey] = useState(0);
 
   useEffect(() => {
     const supported = supportsWebGL();
@@ -157,9 +158,27 @@ export function LudoClassicStage({
     }
   }, [view.lastEvent]);
 
-  if (view.phase === 'finished' && view.outcome) {
-    return (
-      <div className="av-blitz-stage">
+  const isFinished = view.phase === 'finished' && Boolean(view.outcome);
+  const use3D = viewMode === '3d' && webglSupported;
+
+  const finishedPodium =
+    isFinished && view.outcome ? (
+      <div
+        className="av-blitz-stage"
+        style={
+          use3D
+            ? {
+                maxWidth: 460,
+                width: '100%',
+                background: 'rgba(18, 12, 9, 0.9)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                border: '1px solid rgba(226, 180, 90, 0.35)',
+                boxShadow: '0 24px 60px rgba(0, 0, 0, 0.68)',
+              }
+            : undefined
+        }
+      >
         <div style={{ textAlign: 'center', padding: '8px 0' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'var(--av-amber)', fontWeight: 700, marginBottom: 6 }}>
             <Trophy size={22} />
@@ -201,7 +220,10 @@ export function LudoClassicStage({
           )}
         </div>
       </div>
-    );
+    ) : null;
+
+  if (isFinished && !use3D) {
+    return finishedPodium!;
   }
 
   // Group overlapping tokens on same cell so none are hidden
@@ -390,6 +412,79 @@ export function LudoClassicStage({
     </div>
   );
 
+  const statusText =
+    isMyTurn && !isFinished && view.turnSubPhase === 'move'
+      ? `${view.lastEvent ? `${view.lastEvent} · ` : ''}${locale === 'en' ? 'Tap a glowing pawn' : 'Klik bidak menyala'}`
+      : view.lastEvent;
+
+  if (use3D) {
+    return (
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: 'clamp(520px, calc(100dvh - 120px), 840px)',
+          minHeight: 420,
+          borderRadius: 20,
+          overflow: 'hidden',
+          border: '1px solid rgba(226, 180, 90, 0.24)',
+          boxShadow: '0 22px 48px rgba(0, 0, 0, 0.62)',
+          background: '#120b08',
+        }}
+      >
+        <LudoScene3D
+          view={view}
+          locale={locale}
+          isSpectator={isSpectator}
+          recenterKey={recenterKey}
+          onAction={onAction}
+          fallback={board2D}
+          hex={HEX}
+          darkTint={DARK_TINT}
+          outerCoords={OUTER_COORDS}
+          homeLanes={HOME_LANES}
+          yardSlots={YARD_SLOTS}
+          starIndices={STAR_INDICES}
+          tokenGridPos={tokenGridPos}
+          onWebGLContextLost={() => {
+            setWebglSupported(false);
+            setViewMode('2d');
+          }}
+        />
+
+        {!isFinished && (
+          <FirstPersonHud
+            turnLabel={activePlayer?.nickname ?? ''}
+            timerText={`${turnSec}s`}
+            timerUrgent={turnSec <= 5}
+            statusText={statusText}
+            isSpectator={isSpectator}
+            locale={locale}
+            onRecenter={() => setRecenterKey((k) => k + 1)}
+            onSwitch2D={() => setViewMode('2d')}
+          />
+        )}
+
+        {isFinished && finishedPodium && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 30,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+              background: 'rgba(12, 8, 6, 0.56)',
+            }}
+          >
+            {finishedPodium}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
       <div
@@ -416,7 +511,7 @@ export function LudoClassicStage({
         />
       </div>
 
-      {/* Player summary strip */}
+      {/* Player summary strip (2D classic mode only) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8, width: '100%' }}>
         {view.players.map((p) => {
           const active = p.playerId === view.currentTurnPlayerId;
@@ -448,30 +543,9 @@ export function LudoClassicStage({
         })}
       </div>
 
-      {/* 3D Raised Tabletop Board (with 2D SVG toggle & WebGL fallback) */}
-      {viewMode === '3d' && webglSupported ? (
-        <LudoScene3D
-          view={view}
-          isSpectator={isSpectator}
-          onAction={onAction}
-          fallback={board2D}
-          hex={HEX}
-          darkTint={DARK_TINT}
-          outerCoords={OUTER_COORDS}
-          homeLanes={HOME_LANES}
-          yardSlots={YARD_SLOTS}
-          starIndices={STAR_INDICES}
-          tokenGridPos={tokenGridPos}
-          onWebGLContextLost={() => {
-            setWebglSupported(false);
-            setViewMode('2d');
-          }}
-        />
-      ) : (
-        board2D
-      )}
+      {board2D}
 
-      {/* Dice Dock & Status */}
+      {/* Dice Dock & Status (2D classic mode only) */}
       <div
         style={{
           width: '100%',
