@@ -10,6 +10,9 @@ import { triviaArenaGame } from '@arenaverse/game-trivia-arena';
 import { capsaBantingGame } from '@arenaverse/game-capsa-banting';
 import { chessClassicGame } from '@arenaverse/game-chess-classic';
 import { airHockey3dGame } from '@arenaverse/game-air-hockey-3d';
+import { dominoGapleGame } from '@arenaverse/game-domino-gaple';
+import { congklakGame } from '@arenaverse/game-congklak';
+import { karambol3dGame } from '@arenaverse/game-karambol-3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyClientGameDef = GameDefinition<any, any, any>;
@@ -27,6 +30,9 @@ export const CLIENT_GAME_REGISTRY: Record<string, AnyClientGameDef> = {
   'capsa-banting': capsaBantingGame,
   'chess-classic': chessClassicGame,
   'air-hockey-3d': airHockey3dGame,
+  'domino-gaple': dominoGapleGame,
+  congklak: congklakGame,
+  'karambol-3d': karambol3dGame,
 };
 
 export function getClientGameDefinition(gameId: string): AnyClientGameDef | null {

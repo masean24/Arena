@@ -18,6 +18,9 @@ const nextConfig: NextConfig = {
     '@arenaverse/game-capsa-banting',
     '@arenaverse/game-chess-classic',
     '@arenaverse/game-air-hockey-3d',
+    '@arenaverse/game-domino-gaple',
+    '@arenaverse/game-congklak',
+    '@arenaverse/game-karambol-3d',
   ],
   images: {
     unoptimized: true,

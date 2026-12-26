@@ -205,12 +205,21 @@ importers:
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
+      '@arenaverse/game-congklak':
+        specifier: workspace:*
+        version: link:../../packages/games/congklak
       '@arenaverse/game-connect-four':
         specifier: workspace:*
         version: link:../../packages/games/connect-four
+      '@arenaverse/game-domino-gaple':
+        specifier: workspace:*
+        version: link:../../packages/games/domino-gaple
       '@arenaverse/game-draw-guess':
         specifier: workspace:*
         version: link:../../packages/games/draw-guess
+      '@arenaverse/game-karambol-3d':
+        specifier: workspace:*
+        version: link:../../packages/games/karambol-3d
       '@arenaverse/game-knockout-arena-3d':
         specifier: workspace:*
         version: link:../../packages/games/knockout-arena-3d
@@ -263,12 +272,21 @@ importers:
       '@arenaverse/game-color-clash':
         specifier: workspace:*
         version: link:../../packages/games/color-clash
+      '@arenaverse/game-congklak':
+        specifier: workspace:*
+        version: link:../../packages/games/congklak
       '@arenaverse/game-connect-four':
         specifier: workspace:*
         version: link:../../packages/games/connect-four
+      '@arenaverse/game-domino-gaple':
+        specifier: workspace:*
+        version: link:../../packages/games/domino-gaple
       '@arenaverse/game-draw-guess':
         specifier: workspace:*
         version: link:../../packages/games/draw-guess
+      '@arenaverse/game-karambol-3d':
+        specifier: workspace:*
+        version: link:../../packages/games/karambol-3d
       '@arenaverse/game-knockout-arena-3d':
         specifier: workspace:*
         version: link:../../packages/games/knockout-arena-3d
@@ -529,7 +547,93 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  packages/games/congklak:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/tabletop-3d':
+        specifier: workspace:*
+        version: link:../../tabletop-3d
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@react-three/drei':
+        specifier: ^10.7.9
+        version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(@types/react@19.3.4)(@types/three@0.188.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@react-three/fiber':
+        specifier: ^9.8.2
+        version: 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
   packages/games/connect-four:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/tabletop-3d':
+        specifier: workspace:*
+        version: link:../../tabletop-3d
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@react-three/drei':
+        specifier: ^10.7.9
+        version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(@types/react@19.3.4)(@types/three@0.188.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@react-three/fiber':
+        specifier: ^9.8.2
+        version: 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/domino-gaple:
     dependencies:
       '@arenaverse/game-sdk':
         specifier: workspace:*
@@ -599,6 +703,49 @@ importers:
       react:
         specifier: ^19.1.0
         version: 19.3.1
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/games/karambol-3d:
+    dependencies:
+      '@arenaverse/game-sdk':
+        specifier: workspace:*
+        version: link:../../game-sdk
+      '@arenaverse/tabletop-3d':
+        specifier: workspace:*
+        version: link:../../tabletop-3d
+      '@arenaverse/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@react-three/drei':
+        specifier: ^10.7.9
+        version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(@types/react@19.3.4)(@types/three@0.188.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@react-three/fiber':
+        specifier: ^9.8.2
+        version: 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@types/three':
+        specifier: ^0.188.0
+        version: 0.188.0
+      lucide-react:
+        specifier: ^0.511.0
+        version: 0.511.0(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      three:
+        specifier: ^0.188.0
+        version: 0.188.0
       typescript:
         specifier: ^5.8.3
         version: 5.9.3

@@ -14,6 +14,9 @@ import type { TriviaPlayerView } from '@arenaverse/game-trivia-arena';
 import type { CapsaBantingPlayerView } from '@arenaverse/game-capsa-banting';
 import type { ChessPlayerView } from '@arenaverse/game-chess-classic';
 import type { AirHockeyPlayerView } from '@arenaverse/game-air-hockey-3d';
+import type { DominoGaplePlayerView } from '@arenaverse/game-domino-gaple';
+import type { CongklakPlayerView } from '@arenaverse/game-congklak';
+import type { KarambolPlayerView } from '@arenaverse/game-karambol-3d';
 import { ReflexBlitzBoard } from './ReflexBlitzBoard';
 
 const ColorClashStage = dynamic(
@@ -69,6 +72,21 @@ const ChessClassicStage = dynamic(
 const AirHockey3DStage = dynamic(
   () => import('@arenaverse/game-air-hockey-3d/client').then((m) => m.AirHockey3DStage),
   { ssr: false, loading: () => <div className="av-empty-box">Loading 3D Air Hockey...</div> },
+);
+
+const DominoGapleStage = dynamic(
+  () => import('@arenaverse/game-domino-gaple/client').then((m) => m.DominoGapleStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Domino Gaple...</div> },
+);
+
+const CongklakStage = dynamic(
+  () => import('@arenaverse/game-congklak/client').then((m) => m.CongklakStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Congklak...</div> },
+);
+
+const Karambol3DStage = dynamic(
+  () => import('@arenaverse/game-karambol-3d/client').then((m) => m.Karambol3DStage),
+  { ssr: false, loading: () => <div className="av-empty-box">Loading Karambol 3D...</div> },
 );
 
 export interface GameStageRendererProps {
@@ -254,6 +272,48 @@ export function GameStageRenderer({
     return (
       <AirHockey3DStage
         view={view as AirHockeyPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'domino-gaple') {
+    return (
+      <DominoGapleStage
+        view={view as DominoGaplePlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'congklak') {
+    return (
+      <CongklakStage
+        view={view as CongklakPlayerView}
+        locale={locale}
+        isSpectator={isSpectator}
+        onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
+        onReplay={onReplay}
+        onExit={onExit}
+        exitLabel={exitLabel}
+      />
+    );
+  }
+
+  if (gameId === 'karambol-3d') {
+    return (
+      <Karambol3DStage
+        view={view as KarambolPlayerView}
         locale={locale}
         isSpectator={isSpectator}
         onAction={(a) => onAction(a as unknown as Record<string, unknown>)}
