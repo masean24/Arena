@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
+import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { AlertTriangle, RotateCcw, RotateCw, ShieldAlert, Trophy } from 'lucide-react';
 import {
   CARD_COLORS,
@@ -11,6 +12,7 @@ import {
   type ColorClashAction,
   type ColorClashPlayerView,
 } from './core';
+import { ColorClashScene3D } from './scene-3d';
 
 const COLOR_HEX: Record<CardColor | 'wild', string> = {
   coral: '#FF4D6D',
@@ -166,10 +168,24 @@ export function ColorClashStage({
   exitLabel,
 }: ColorClashStageProps) {
   const [pendingWildCard, setPendingWildCard] = useState<ClashCard | null>(null);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [webglAvailable, setWebglAvailable] = useState(true);
   const victoryPlayedRef = useRef(false);
   const isMyTurn = !isSpectator && view.myPlayerId === view.currentTurnPlayerId;
   const me = view.players.find((p) => p.playerId === view.myPlayerId);
+  const catchablePlayer =
+    !isSpectator && view.catchablePlayerId
+      ? view.players.find((p) => p.playerId === view.catchablePlayerId) ?? null
+      : null;
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
+
+  useEffect(() => {
+    const supported = supportsWebGL();
+    setWebglAvailable(supported);
+    if (!supported) {
+      setViewMode('2d');
+    }
+  }, []);
 
   useEffect(() => {
     if (!isMyTurn || view.phase !== 'playing') {
@@ -253,8 +269,58 @@ export function ColorClashStage({
     onAction({ type: 'PLAY_CARD', cardId: card.id });
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+  const handleDrawCard = () => {
+    if (!isMyTurn) return;
+    sfx.click();
+    onAction({ type: 'DRAW_CARD' });
+  };
+
+  const turnLabel = isSpectator
+    ? locale === 'en'
+      ? 'Spectating'
+      : 'Menonton'
+    : isMyTurn
+      ? locale === 'en'
+        ? 'Your Turn!'
+        : 'Giliranmu!'
+      : `${view.players.find((p) => p.playerId === view.currentTurnPlayerId)?.nickname ?? ''}...`;
+
+  const showClashButton = !isSpectator && Boolean(me && me.cardCount <= 2 && !me.calledClash);
+
+  const statusPills = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <span
+        className="av-mini-pill"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          background: COLOR_HEX[view.currentColor],
+          color: '#0A0E17',
+          padding: '4px 12px',
+          fontSize: '0.78rem',
+        }}
+      >
+        {COLOR_LABELS[locale][view.currentColor]}
+      </span>
+      <span className="av-mini-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px' }}>
+        {view.direction === 1 ? <RotateCw size={13} /> : <RotateCcw size={13} />}
+        {view.direction === 1 ? 'CW' : 'CCW'}
+      </span>
+      <span className="av-mini-pill tabular" style={{ padding: '4px 10px', color: turnSec <= 6 ? '#FF4D6D' : undefined }}>
+        {turnSec}s
+      </span>
+      {view.pendingDrawCount > 0 && (
+        <span className="av-mini-pill av-mini-pill-coral tabular" style={{ padding: '4px 12px' }}>
+          <AlertTriangle size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+          +{view.pendingDrawCount}
+        </span>
+      )}
+    </div>
+  );
+
+  const classic2DView = (
+    <>
       {/* Opponents Bar */}
       <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
         {view.players
@@ -318,33 +384,7 @@ export function ColorClashStage({
       >
         {/* Status strip */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <span
-            className="av-mini-pill"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              background: COLOR_HEX[view.currentColor],
-              color: '#0A0E17',
-              padding: '4px 12px',
-              fontSize: '0.78rem',
-            }}
-          >
-            {COLOR_LABELS[locale][view.currentColor]}
-          </span>
-          <span className="av-mini-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px' }}>
-            {view.direction === 1 ? <RotateCw size={13} /> : <RotateCcw size={13} />}
-            {view.direction === 1 ? 'CW' : 'CCW'}
-          </span>
-          <span className="av-mini-pill tabular" style={{ padding: '4px 10px', color: turnSec <= 6 ? '#FF4D6D' : undefined }}>
-            {turnSec}s
-          </span>
-          {view.pendingDrawCount > 0 && (
-            <span className="av-mini-pill av-mini-pill-coral tabular" style={{ padding: '4px 12px' }}>
-              <AlertTriangle size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-              +{view.pendingDrawCount}
-            </span>
-          )}
+          {statusPills}
         </div>
 
         {/* Deck + Discard */}
@@ -352,10 +392,7 @@ export function ColorClashStage({
           <button
             type="button"
             disabled={!isMyTurn}
-            onClick={() => {
-              sfx.click();
-              onAction({ type: 'DRAW_CARD' });
-            }}
+            onClick={handleDrawCard}
             style={{
               width: 112,
               height: 162,
@@ -400,18 +437,10 @@ export function ColorClashStage({
             className={`av-mini-pill ${isMyTurn ? 'av-mini-pill-amber' : ''}`}
             style={{ padding: '6px 14px', fontSize: '0.82rem' }}
           >
-            {isSpectator
-              ? locale === 'en'
-                ? 'Spectating'
-                : 'Menonton'
-              : isMyTurn
-                ? locale === 'en'
-                  ? 'Your Turn!'
-                  : 'Giliranmu!'
-                : `${view.players.find((p) => p.playerId === view.currentTurnPlayerId)?.nickname ?? ''}...`}
+            {turnLabel}
           </span>
 
-          {!isSpectator && me && me.cardCount <= 2 && !me.calledClash && (
+          {showClashButton && (
             <ArcadeButton
               variant="danger"
               size="sm"
@@ -425,6 +454,129 @@ export function ColorClashStage({
           )}
         </div>
       </div>
+    </>
+  );
+
+  const is3DActive = viewMode === '3d' && webglAvailable;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* Top toolbar with status pills (in 3D) and 3D/2D toggle */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: is3DActive ? 'space-between' : 'flex-end',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        {is3DActive && statusPills}
+        <ViewModeToggle3D
+          mode={is3DActive ? '3d' : '2d'}
+          onChange={setViewMode}
+          locale={locale}
+          disabled3d={!webglAvailable}
+        />
+      </div>
+
+      {is3DActive ? (
+        <>
+          {catchablePlayer && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                padding: '8px 12px',
+                borderRadius: 14,
+                background: 'rgba(255, 77, 109, 0.14)',
+                border: '1px solid #FF4D6D',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <Avatar config={catchablePlayer.avatarConfig} size={30} isBot={catchablePlayer.isBot} />
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#ffe4e6' }}>
+                  {catchablePlayer.nickname}{' '}
+                  {locale === 'en' ? 'forgot to call CLASH!' : 'lupa teriak CLASH!'}
+                </span>
+              </div>
+              <ArcadeButton
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  sfx.capture();
+                  onAction({ type: 'CATCH_CLASH', targetPlayerId: catchablePlayer.playerId });
+                }}
+              >
+                <ShieldAlert size={14} />
+                {locale === 'en' ? 'Catch!' : 'Catch!'}
+              </ArcadeButton>
+            </div>
+          )}
+
+          <div style={{ position: 'relative' }}>
+            <ColorClashScene3D
+              view={view}
+              locale={locale}
+              isSpectator={isSpectator}
+              isMyTurn={isMyTurn}
+              onDraw={handleDrawCard}
+              fallback={classic2DView}
+              onWebGLContextLost={() => {
+                setWebglAvailable(false);
+                setViewMode('2d');
+              }}
+            />
+          </div>
+
+          {/* Slim Turn Banner, Spectator Notice, Last Event & CLASH! Bar */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '8px 12px',
+              borderRadius: 14,
+              background: 'rgba(13, 59, 62, 0.45)',
+              border: '1px solid var(--av-border)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+              <span
+                className={`av-mini-pill ${isMyTurn ? 'av-mini-pill-amber' : ''}`}
+                style={{ padding: '5px 12px', fontSize: '0.8rem', flexShrink: 0 }}
+              >
+                {turnLabel}
+              </span>
+              {view.lastEvent && (
+                <span style={{ fontSize: '0.82rem', color: 'var(--av-text-muted)' }}>
+                  {view.lastEvent}
+                </span>
+              )}
+            </div>
+
+            {showClashButton && (
+              <ArcadeButton
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  sfx.countdown(true);
+                  onAction({ type: 'CALL_CLASH' });
+                }}
+              >
+                CLASH!
+              </ArcadeButton>
+            )}
+          </div>
+        </>
+      ) : (
+        classic2DView
+      )}
 
       {/* My Hidden Hand */}
       {!isSpectator && (

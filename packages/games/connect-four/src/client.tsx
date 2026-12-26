@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
+import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { Trophy } from 'lucide-react';
 import {
   getLowestEmptyRow,
@@ -9,6 +10,7 @@ import {
   type ConnectFourPlayerView,
   type PieceColor,
 } from './core';
+import { ConnectFourScene3D } from './scene-3d';
 
 const PIECE_HEX: Record<PieceColor, string> = {
   coral: '#FF4D6D',
@@ -35,6 +37,13 @@ const PIECE_TINT: Record<PieceColor, string> = {
 };
 
 const GOMOKU_STARS = new Set(['3,3', '3,11', '7,7', '11,3', '11,11']);
+
+function WebGLFallbackTrigger({ onFallback }: { onFallback: () => void }) {
+  useEffect(() => {
+    onFallback();
+  }, [onFallback]);
+  return null;
+}
 
 export interface ConnectFourStageProps {
   view: ConnectFourPlayerView;
@@ -64,6 +73,21 @@ export function ConnectFourStage({
 
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
   const [hoveredCell, setHoveredCell] = useState<string | null>(null);
+  const [webglSupported, setWebglSupported] = useState(true);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+
+  useEffect(() => {
+    const ok = supportsWebGL();
+    setWebglSupported(ok);
+    if (!ok) {
+      setViewMode('2d');
+    }
+  }, []);
+
+  const handleWebGLFallback = useCallback(() => {
+    setWebglSupported(false);
+    setViewMode('2d');
+  }, []);
 
   const victoryPlayedRef = useRef(false);
   const prevMoveCountRef = useRef(view.moveCount);
@@ -247,11 +271,30 @@ export function ConnectFourStage({
         }
       `}</style>
 
-      {isSpectator && (
-        <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
-          {isEn ? 'Spectating match' : 'Menonton pertandingan'}
-        </span>
-      )}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: isSpectator ? 'space-between' : 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          width: '100%',
+          maxWidth: viewMode === '3d' ? 760 : 480,
+          boxSizing: 'border-box',
+        }}
+      >
+        {isSpectator && (
+          <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
+            {isEn ? 'Spectating match' : 'Menonton pertandingan'}
+          </span>
+        )}
+        <ViewModeToggle3D
+          mode={viewMode}
+          onChange={setViewMode}
+          locale={locale}
+          disabled3d={!webglSupported}
+        />
+      </div>
 
       {/* Player turn chips with timer pill */}
       <div
@@ -352,7 +395,20 @@ export function ConnectFourStage({
       </div>
 
       {/* Board Surface */}
-      {view.variant === 'connect4' ? (
+      {viewMode === '3d' && webglSupported ? (
+        <ConnectFourScene3D
+          view={view}
+          locale={locale}
+          isMyTurn={isMyTurn}
+          myColor={myColor}
+          winSet={winSet}
+          playerByMark={playerByMark}
+          onAction={onAction}
+          onPlayClick={() => sfx.click()}
+          fallback2d={<WebGLFallbackTrigger onFallback={handleWebGLFallback} />}
+          onWebGLContextLost={handleWebGLFallback}
+        />
+      ) : view.variant === 'connect4' ? (
         <div
           style={{
             width: 'min(100%, 460px)',

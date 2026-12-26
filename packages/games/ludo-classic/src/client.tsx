@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
+import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { Dices, Trophy } from 'lucide-react';
 import {
   LUDO_FINISH_PROGRESS,
@@ -10,6 +11,7 @@ import {
   type LudoColor,
   type LudoPlayerView,
 } from './core';
+import { LudoScene3D } from './scene-3d';
 
 const HEX: Record<LudoColor, string> = {
   coral: '#FF4D6D',
@@ -126,6 +128,16 @@ export function LudoClassicStage({
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
   const victoryPlayedRef = useRef(false);
   const prevEventRef = useRef(view.lastEvent);
+  const [webglSupported, setWebglSupported] = useState(true);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+
+  useEffect(() => {
+    const supported = supportsWebGL();
+    setWebglSupported(supported);
+    if (!supported) {
+      setViewMode('2d');
+    }
+  }, []);
 
   useEffect(() => {
     if (view.phase === 'finished' && !victoryPlayedRef.current) {
@@ -221,13 +233,188 @@ export function LudoClassicStage({
   const cell = 32;
   const boardPx = 15 * cell;
 
+  const board2D = (
+    <div style={{ width: '100%', maxWidth: 480, aspectRatio: '1 / 1', borderRadius: 18, overflow: 'hidden', border: '2px solid rgba(255,255,255,0.14)', boxShadow: '0 18px 40px rgba(0,0,0,0.55)', background: '#0F172A' }}>
+      <svg viewBox={`0 0 ${boardPx} ${boardPx}`} width="100%" height="100%" role="img" aria-label="Ludo Classic board">
+        <rect x="0" y="0" width={boardPx} height={boardPx} fill="#111827" />
+
+        {/* Corner Base Yards */}
+        {(
+          [
+            { color: 'coral' as LudoColor, x: 0, y: 0 },
+            { color: 'cyan' as LudoColor, x: 9, y: 0 },
+            { color: 'amber' as LudoColor, x: 9, y: 9 },
+            { color: 'emerald' as LudoColor, x: 0, y: 9 },
+          ] as const
+        ).map((yard) => (
+          <g key={yard.color}>
+            <rect
+              x={yard.x * cell}
+              y={yard.y * cell}
+              width={6 * cell}
+              height={6 * cell}
+              fill={DARK_TINT[yard.color]}
+              stroke={HEX[yard.color]}
+              strokeWidth="3"
+            />
+            <rect
+              x={(yard.x + 0.8) * cell}
+              y={(yard.y + 0.8) * cell}
+              width={4.4 * cell}
+              height={4.4 * cell}
+              rx="18"
+              fill="rgba(10, 14, 23, 0.72)"
+              stroke="rgba(255,255,255,0.1)"
+              strokeWidth="1.5"
+            />
+            {YARD_SLOTS[yard.color].map(([sx, sy], idx) => (
+              <circle
+                key={idx}
+                cx={(sx + 0.5) * cell}
+                cy={(sy + 0.5) * cell}
+                r={cell * 0.42}
+                fill="rgba(255,255,255,0.06)"
+                stroke={HEX[yard.color]}
+                strokeWidth="2"
+              />
+            ))}
+          </g>
+        ))}
+
+        {/* Outer Track Tiles */}
+        {OUTER_COORDS.map(([gx, gy], idx) => {
+          const fill =
+            idx === 0
+              ? DARK_TINT.coral
+              : idx === 13
+                ? DARK_TINT.cyan
+                : idx === 26
+                  ? DARK_TINT.amber
+                  : idx === 39
+                    ? DARK_TINT.emerald
+                    : '#1A2438';
+          const isStar = STAR_INDICES.includes(idx);
+          return (
+            <g key={idx}>
+              <rect
+                x={gx * cell + 1}
+                y={gy * cell + 1}
+                width={cell - 2}
+                height={cell - 2}
+                rx="4"
+                fill={fill}
+                stroke="rgba(255,255,255,0.12)"
+                strokeWidth="1"
+              />
+              {isStar && (
+                <text
+                  x={(gx + 0.5) * cell}
+                  y={(gy + 0.68) * cell}
+                  textAnchor="middle"
+                  fontSize="16"
+                  fill="#FFB703"
+                >
+                  ★
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {/* Private Colored Home Lanes */}
+        {(Object.keys(HOME_LANES) as LudoColor[]).map((col) =>
+          HOME_LANES[col].map(([gx, gy], idx) => (
+            <rect
+              key={`${col}-${idx}`}
+              x={gx * cell + 1.5}
+              y={gy * cell + 1.5}
+              width={cell - 3}
+              height={cell - 3}
+              rx="4"
+              fill={HEX[col]}
+              fillOpacity={0.38}
+              stroke={HEX[col]}
+              strokeWidth="1.2"
+            />
+          )),
+        )}
+
+        {/* Center Finish Home Triangles */}
+        <polygon points={`${6 * cell},${6 * cell} ${7.5 * cell},${7.5 * cell} ${6 * cell},${9 * cell}`} fill={HEX.coral} fillOpacity="0.85" />
+        <polygon points={`${6 * cell},${6 * cell} ${9 * cell},${6 * cell} ${7.5 * cell},${7.5 * cell}`} fill={HEX.cyan} fillOpacity="0.85" />
+        <polygon points={`${9 * cell},${6 * cell} ${9 * cell},${9 * cell} ${7.5 * cell},${7.5 * cell}`} fill={HEX.amber} fillOpacity="0.85" />
+        <polygon points={`${6 * cell},${9 * cell} ${7.5 * cell},${7.5 * cell} ${9 * cell},${9 * cell}`} fill={HEX.emerald} fillOpacity="0.85" />
+        <circle cx={7.5 * cell} cy={7.5 * cell} r="14" fill="#0A0E17" stroke="#FFFFFF" strokeWidth="2" />
+
+        {/* Pawn Tokens (non-legal first, legal on top with larger hit target) */}
+        {sortedTokens.map((t) => {
+          const cx = (t.gx + 0.5) * cell;
+          const cy = (t.gy + 0.5) * cell;
+          return (
+            <g
+              key={`${t.playerId}-${t.tokenIdx}`}
+              style={{ cursor: t.isLegal ? 'pointer' : 'default' }}
+              onClick={() => {
+                if (!t.isLegal) return;
+                sfx.hit(true);
+                onAction({ type: 'MOVE_TOKEN', tokenIndex: t.tokenIdx });
+              }}
+            >
+              {t.isLegal && (
+                <circle cx={cx} cy={cy} r="18" fill="transparent" />
+              )}
+              {t.isLegal && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={cell * 0.48}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="3"
+                  strokeDasharray="6 3"
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={cell * 0.34}
+                fill={HEX[t.color]}
+                stroke={t.isLegal ? '#FFFFFF' : '#0A0E17'}
+                strokeWidth={t.isLegal ? '2.5' : '2'}
+              />
+              <circle cx={cx - 3} cy={cy - 3} r={cell * 0.1} fill="rgba(255,255,255,0.65)" />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-      {isSpectator && (
-        <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
-          {locale === 'en' ? 'Spectating match' : 'Menonton pertandingan'}
-        </span>
-      )}
+      <div
+        style={{
+          width: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: isSpectator ? 'space-between' : 'flex-end',
+          flexWrap: 'wrap',
+          gap: 10,
+        }}
+      >
+        {isSpectator && (
+          <span className="av-mini-pill" style={{ padding: '6px 14px', fontSize: '0.82rem' }}>
+            {locale === 'en' ? 'Spectating match' : 'Menonton pertandingan'}
+          </span>
+        )}
+
+        <ViewModeToggle3D
+          mode={webglSupported ? viewMode : '2d'}
+          disabled3d={!webglSupported}
+          locale={locale}
+          onChange={setViewMode}
+        />
+      </div>
 
       {/* Player summary strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8, width: '100%' }}>
@@ -261,161 +448,28 @@ export function LudoClassicStage({
         })}
       </div>
 
-      {/* 15x15 Custom SVG Ludo Board */}
-      <div style={{ width: '100%', maxWidth: 480, aspectRatio: '1 / 1', borderRadius: 18, overflow: 'hidden', border: '2px solid rgba(255,255,255,0.14)', boxShadow: '0 18px 40px rgba(0,0,0,0.55)', background: '#0F172A' }}>
-        <svg viewBox={`0 0 ${boardPx} ${boardPx}`} width="100%" height="100%" role="img" aria-label="Ludo Classic board">
-          <rect x="0" y="0" width={boardPx} height={boardPx} fill="#111827" />
-
-          {/* Corner Base Yards */}
-          {(
-            [
-              { color: 'coral' as LudoColor, x: 0, y: 0 },
-              { color: 'cyan' as LudoColor, x: 9, y: 0 },
-              { color: 'amber' as LudoColor, x: 9, y: 9 },
-              { color: 'emerald' as LudoColor, x: 0, y: 9 },
-            ] as const
-          ).map((yard) => (
-            <g key={yard.color}>
-              <rect
-                x={yard.x * cell}
-                y={yard.y * cell}
-                width={6 * cell}
-                height={6 * cell}
-                fill={DARK_TINT[yard.color]}
-                stroke={HEX[yard.color]}
-                strokeWidth="3"
-              />
-              <rect
-                x={(yard.x + 0.8) * cell}
-                y={(yard.y + 0.8) * cell}
-                width={4.4 * cell}
-                height={4.4 * cell}
-                rx="18"
-                fill="rgba(10, 14, 23, 0.72)"
-                stroke="rgba(255,255,255,0.1)"
-                strokeWidth="1.5"
-              />
-              {YARD_SLOTS[yard.color].map(([sx, sy], idx) => (
-                <circle
-                  key={idx}
-                  cx={(sx + 0.5) * cell}
-                  cy={(sy + 0.5) * cell}
-                  r={cell * 0.42}
-                  fill="rgba(255,255,255,0.06)"
-                  stroke={HEX[yard.color]}
-                  strokeWidth="2"
-                />
-              ))}
-            </g>
-          ))}
-
-          {/* Outer Track Tiles */}
-          {OUTER_COORDS.map(([gx, gy], idx) => {
-            const fill =
-              idx === 0
-                ? DARK_TINT.coral
-                : idx === 13
-                  ? DARK_TINT.cyan
-                  : idx === 26
-                    ? DARK_TINT.amber
-                    : idx === 39
-                      ? DARK_TINT.emerald
-                      : '#1A2438';
-            const isStar = STAR_INDICES.includes(idx);
-            return (
-              <g key={idx}>
-                <rect
-                  x={gx * cell + 1}
-                  y={gy * cell + 1}
-                  width={cell - 2}
-                  height={cell - 2}
-                  rx="4"
-                  fill={fill}
-                  stroke="rgba(255,255,255,0.12)"
-                  strokeWidth="1"
-                />
-                {isStar && (
-                  <text
-                    x={(gx + 0.5) * cell}
-                    y={(gy + 0.68) * cell}
-                    textAnchor="middle"
-                    fontSize="16"
-                    fill="#FFB703"
-                  >
-                    ★
-                  </text>
-                )}
-              </g>
-            );
-          })}
-
-          {/* Private Colored Home Lanes */}
-          {(Object.keys(HOME_LANES) as LudoColor[]).map((col) =>
-            HOME_LANES[col].map(([gx, gy], idx) => (
-              <rect
-                key={`${col}-${idx}`}
-                x={gx * cell + 1.5}
-                y={gy * cell + 1.5}
-                width={cell - 3}
-                height={cell - 3}
-                rx="4"
-                fill={HEX[col]}
-                fillOpacity={0.38}
-                stroke={HEX[col]}
-                strokeWidth="1.2"
-              />
-            )),
-          )}
-
-          {/* Center Finish Home Triangles */}
-          <polygon points={`${6 * cell},${6 * cell} ${7.5 * cell},${7.5 * cell} ${6 * cell},${9 * cell}`} fill={HEX.coral} fillOpacity="0.85" />
-          <polygon points={`${6 * cell},${6 * cell} ${9 * cell},${6 * cell} ${7.5 * cell},${7.5 * cell}`} fill={HEX.cyan} fillOpacity="0.85" />
-          <polygon points={`${9 * cell},${6 * cell} ${9 * cell},${9 * cell} ${7.5 * cell},${7.5 * cell}`} fill={HEX.amber} fillOpacity="0.85" />
-          <polygon points={`${6 * cell},${9 * cell} ${7.5 * cell},${7.5 * cell} ${9 * cell},${9 * cell}`} fill={HEX.emerald} fillOpacity="0.85" />
-          <circle cx={7.5 * cell} cy={7.5 * cell} r="14" fill="#0A0E17" stroke="#FFFFFF" strokeWidth="2" />
-
-          {/* Pawn Tokens (non-legal first, legal on top with larger hit target) */}
-          {sortedTokens.map((t) => {
-            const cx = (t.gx + 0.5) * cell;
-            const cy = (t.gy + 0.5) * cell;
-            return (
-              <g
-                key={`${t.playerId}-${t.tokenIdx}`}
-                style={{ cursor: t.isLegal ? 'pointer' : 'default' }}
-                onClick={() => {
-                  if (!t.isLegal) return;
-                  sfx.hit(true);
-                  onAction({ type: 'MOVE_TOKEN', tokenIndex: t.tokenIdx });
-                }}
-              >
-                {t.isLegal && (
-                  <circle cx={cx} cy={cy} r="18" fill="transparent" />
-                )}
-                {t.isLegal && (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={cell * 0.48}
-                    fill="none"
-                    stroke="#FFFFFF"
-                    strokeWidth="3"
-                    strokeDasharray="6 3"
-                  />
-                )}
-                <circle
-                  cx={cx}
-                  cy={cy}
-                  r={cell * 0.34}
-                  fill={HEX[t.color]}
-                  stroke={t.isLegal ? '#FFFFFF' : '#0A0E17'}
-                  strokeWidth={t.isLegal ? '2.5' : '2'}
-                />
-                <circle cx={cx - 3} cy={cy - 3} r={cell * 0.1} fill="rgba(255,255,255,0.65)" />
-              </g>
-            );
-          })}
-        </svg>
-      </div>
+      {/* 3D Raised Tabletop Board (with 2D SVG toggle & WebGL fallback) */}
+      {viewMode === '3d' && webglSupported ? (
+        <LudoScene3D
+          view={view}
+          isSpectator={isSpectator}
+          onAction={onAction}
+          fallback={board2D}
+          hex={HEX}
+          darkTint={DARK_TINT}
+          outerCoords={OUTER_COORDS}
+          homeLanes={HOME_LANES}
+          yardSlots={YARD_SLOTS}
+          starIndices={STAR_INDICES}
+          tokenGridPos={tokenGridPos}
+          onWebGLContextLost={() => {
+            setWebglSupported(false);
+            setViewMode('2d');
+          }}
+        />
+      ) : (
+        board2D
+      )}
 
       {/* Dice Dock & Status */}
       <div

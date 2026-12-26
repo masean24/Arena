@@ -2,18 +2,18 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArcadeButton, Avatar, sfx } from '@arenaverse/ui';
+import { ViewModeToggle3D, supportsWebGL } from '@arenaverse/tabletop-3d';
 import { ChevronDown, ChevronUp, Clock, Flag, History, Trophy } from 'lucide-react';
 import type { ChessAction, ChessPlayerView, ChessResultReason } from './core';
 import {
   FILES,
   PROMOTION_PIECES,
-  squareCol,
-  squareRow,
   toSquare,
   type PieceColor,
   type PieceType,
   type PromotionPiece,
 } from './engine';
+import { ChessScene3D } from './scene-3d';
 
 export interface ChessClassicStageProps {
   view: ChessPlayerView;
@@ -203,11 +203,21 @@ export function ChessClassicStage({
   const [confirmResign, setConfirmResign] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [webglOk, setWebglOk] = useState(false);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('2d');
 
   const victoryPlayedRef = useRef(false);
   const prevMoveCountRef = useRef(view.moveHistory.length);
   const prevLastMoveSanRef = useRef(view.lastMove?.san ?? null);
   const historyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const supported = supportsWebGL();
+    setWebglOk(supported);
+    if (supported) {
+      setViewMode('3d');
+    }
+  }, []);
 
   const isEn = locale === 'en';
   const flipped = view.myColor === 'b';
@@ -670,6 +680,84 @@ export function ChessClassicStage({
   const tcBadge = view.timeControl === 'rapid' ? '10+0' : '3+2';
   const rows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const is3dActive = viewMode === '3d' && webglOk;
+  const topClockMs = topPlayer ? getDisplayClock(topPlayer.color) : 0;
+  const isTopLowClock =
+    Boolean(topPlayer) &&
+    view.phase === 'playing' &&
+    view.turnColor === topPlayer?.color &&
+    topClockMs < 20_000;
+
+  const promotionOverlay = pendingPromo && (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        background: 'rgba(10, 14, 23, 0.72)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 12,
+        zIndex: 20,
+        padding: 16,
+      }}
+    >
+      <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#F8FAFC' }}>
+        {isEn ? 'Choose Promotion Piece' : 'Pilih Bidak Promosi'}
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+        {PROMOTION_PIECES.map((promo) => (
+          <button
+            key={promo}
+            type="button"
+            aria-label={getPieceName(promo, locale)}
+            onClick={() => handlePromotionPick(promo)}
+            style={{
+              width: 66,
+              height: 76,
+              borderRadius: 14,
+              background: '#17272A',
+              border: '2px solid #10D9A0',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 2,
+              padding: 6,
+              cursor: 'pointer',
+              color: '#E2ECE9',
+            }}
+          >
+            <ChessPieceSvg type={promo} color={pendingPromo.color} size={42} />
+            <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>
+              {getPieceName(promo, locale)}
+            </span>
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setPendingPromo(null);
+          sfx.click();
+        }}
+        style={{
+          background: 'rgba(255,255,255,0.12)',
+          border: '1px solid rgba(255,255,255,0.2)',
+          color: '#E2E8F0',
+          borderRadius: 10,
+          padding: '6px 14px',
+          fontSize: '0.78rem',
+          fontWeight: 700,
+          cursor: 'pointer',
+        }}
+      >
+        {isEn ? 'Cancel' : 'Batal'}
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -679,9 +767,10 @@ export function ChessClassicStage({
         alignItems: 'center',
         gap: 10,
         width: '100%',
-        maxWidth: 480,
+        maxWidth: is3dActive ? 760 : 480,
         margin: '0 auto',
         boxSizing: 'border-box',
+        transition: 'max-width 200ms ease',
       }}
     >
       <style>{`
@@ -701,7 +790,7 @@ export function ChessClassicStage({
         }
       `}</style>
 
-      {/* Top Meta Bar: Spectator pill + Time Control + Last Event */}
+      {/* Top Meta Bar: Time Control + 3D/2D Toggle + Spectator pill + Last Event */}
       <div
         style={{
           display: 'flex',
@@ -713,7 +802,7 @@ export function ChessClassicStage({
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
           <span
             className="av-mini-pill tabular"
             style={{
@@ -727,6 +816,15 @@ export function ChessClassicStage({
           >
             {view.timeControl === 'rapid' ? 'Rapid' : 'Blitz'} {tcBadge}
           </span>
+          <ViewModeToggle3D
+            mode={is3dActive ? '3d' : '2d'}
+            onChange={(nextMode) => {
+              sfx.click();
+              setViewMode(nextMode);
+            }}
+            locale={locale}
+            disabled3d={!webglOk}
+          />
           {isSpectator && (
             <span className="av-mini-pill" style={{ padding: '3px 10px', fontSize: '0.72rem' }}>
               {isEn ? 'Spectating' : 'Menonton'}
@@ -751,8 +849,60 @@ export function ChessClassicStage({
       {/* Opponent / Top Clock Card */}
       {topPlayer && renderPlayerCard(topPlayer, false)}
 
-      {/* Responsive 8x8 Chess Board */}
-      <div
+      {/* Interactive Board Viewport (3D Tabletop Mode or 2D Classic SVG Fallback) */}
+      {is3dActive ? (
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: 'clamp(380px, 56vh, 520px)',
+            minHeight: 380,
+            borderRadius: 16,
+            overflow: 'hidden',
+            border: '1px solid rgba(212, 175, 55, 0.3)',
+            boxShadow: '0 22px 48px rgba(0, 0, 0, 0.56)',
+            background: '#08121a',
+          }}
+          role="region"
+          aria-label={isEn ? '3D chess table' : 'Meja catur 3D'}
+        >
+          <ChessScene3D
+            view={view}
+            locale={locale}
+            flipped={flipped}
+            isMyTurn={isMyTurn}
+            isSpectator={isSpectator}
+            selectedSq={selectedSq}
+            legalTargetSet={legalTargetSet}
+            topPlayer={topPlayer}
+            topClockLabel={formatClock(topClockMs)}
+            isTopLowClock={isTopLowClock}
+            onSquareClick={handleSquareClick}
+            onWebGLContextLost={() => {
+              setWebglOk(false);
+              setViewMode('2d');
+            }}
+            fallback={
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '100%',
+                  height: '100%',
+                  color: 'var(--av-text-muted)',
+                  fontSize: '0.85rem',
+                }}
+              >
+                {isEn ? 'WebGL unavailable — switching to 2D board…' : 'WebGL tidak tersedia — beralih ke papan 2D…'}
+              </div>
+            }
+          />
+          {promotionOverlay}
+        </div>
+      ) : (
+        /* Responsive 8x8 2D Classic SVG Chess Board */
+        <div
         style={{
           position: 'relative',
           width: 'min(100%, 480px)',
@@ -922,77 +1072,9 @@ export function ChessClassicStage({
         </div>
 
         {/* Pawn Promotion Picker Overlay */}
-        {pendingPromo && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(10, 14, 23, 0.72)',
-              backdropFilter: 'blur(3px)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12,
-              zIndex: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#F8FAFC' }}>
-              {isEn ? 'Choose Promotion Piece' : 'Pilih Bidak Promosi'}
-            </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-              {PROMOTION_PIECES.map((promo) => (
-                <button
-                  key={promo}
-                  type="button"
-                  aria-label={getPieceName(promo, locale)}
-                  onClick={() => handlePromotionPick(promo)}
-                  style={{
-                    width: 66,
-                    height: 76,
-                    borderRadius: 14,
-                    background: '#17272A',
-                    border: '2px solid #10D9A0',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 2,
-                    padding: 6,
-                    cursor: 'pointer',
-                    color: '#E2ECE9',
-                  }}
-                >
-                  <ChessPieceSvg type={promo} color={pendingPromo.color} size={42} />
-                  <span style={{ fontSize: '0.68rem', fontWeight: 700 }}>
-                    {getPieceName(promo, locale)}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPendingPromo(null);
-                sfx.click();
-              }}
-              style={{
-                background: 'rgba(255,255,255,0.12)',
-                border: '1px solid rgba(255,255,255,0.2)',
-                color: '#E2E8F0',
-                borderRadius: 10,
-                padding: '6px 14px',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {isEn ? 'Cancel' : 'Batal'}
-            </button>
-          </div>
-        )}
+        {promotionOverlay}
       </div>
+      )}
 
       {/* Player / Bottom Clock Card */}
       {bottomPlayer && renderPlayerCard(bottomPlayer, true)}

@@ -16,6 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { supportsWebGL, ViewModeToggle3D } from '@arenaverse/tabletop-3d';
 import {
   canBeatCombo,
   classifyCombo,
@@ -31,6 +32,7 @@ import {
   type SortMode,
 } from './cards';
 import type { CapsaBantingAction, CapsaBantingPlayerView, CapsaPublicPlayer } from './core';
+import { CapsaBantingScene3D } from './scene-3d';
 
 export interface CapsaBantingStageProps {
   view: CapsaBantingPlayerView;
@@ -205,6 +207,49 @@ const CB_STYLES = `
   gap: 6px;
   align-items: center;
 }
+.cb-3d-frame {
+  border-radius: 21px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 232, 175, 0.16);
+  background: #071310;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+.cb-3d-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  background: linear-gradient(180deg, rgba(10, 38, 26, 0.96) 0%, rgba(7, 24, 17, 0.92) 100%);
+  border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+  min-width: 0;
+}
+.cb-3d-viewport {
+  width: 100%;
+  height: clamp(295px, 44vh, 430px);
+  min-height: 270px;
+  position: relative;
+  overflow: hidden;
+}
+.cb-3d-footer {
+  padding: 6px 12px;
+  background: rgba(6, 20, 15, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.74rem;
+  color: rgba(209, 250, 229, 0.88);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 @media (max-width: 520px) {
   .cb-felt { padding: 11px 8px 13px; gap: 10px; }
   .cb-felt-inner-oval { min-height: 138px; padding: 11px 8px; }
@@ -213,6 +258,8 @@ const CB_STYLES = `
   .cb-card-table { width: 48px; height: 72px; padding: 3px 4px; }
   .cb-hand-dock { padding: 10px 8px; }
   .cb-hand-scroll { padding: 18px 4px 6px; }
+  .cb-3d-topbar { padding: 7px 8px; gap: 6px; }
+  .cb-3d-viewport { height: 280px; min-height: 250px; }
 }
 `;
 
@@ -505,7 +552,17 @@ export function CapsaBantingStage({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>('rank');
   const [hintNotice, setHintNotice] = useState<string | null>(null);
+  const [webglSupported, setWebglSupported] = useState(true);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const victoryPlayedRef = useRef(false);
+
+  useEffect(() => {
+    const ok = supportsWebGL();
+    setWebglSupported(ok);
+    if (!ok) {
+      setViewMode('2d');
+    }
+  }, []);
 
   const isMyTurn = !isSpectator && view.phase === 'playing' && view.myPlayerId === view.currentTurnPlayerId;
   const turnSec = Math.ceil(view.turnRemainingMs / 1000);
@@ -844,9 +901,89 @@ export function CapsaBantingStage({
         </div>
       )}
 
-      {/* Main Emerald Felt Table */}
+      {/* Main Emerald Felt Table (3D default with 2D fallback) */}
       <div className="cb-table-rim">
+        {viewMode === '3d' && webglSupported ? (
+          <div className="cb-3d-frame">
+            <div className="cb-3d-topbar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                <span
+                  style={{
+                    padding: '4px 12px',
+                    borderRadius: 999,
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                    letterSpacing: '0.02em',
+                    background: isMyTurn ? '#fbbf24' : 'rgba(8, 22, 17, 0.8)',
+                    color: isMyTurn ? '#111827' : '#e2e8f0',
+                    border: isMyTurn ? '1px solid #fde68a' : '1px solid rgba(255,255,255,0.16)',
+                  }}
+                >
+                  {isSpectator
+                    ? `${activePlayer?.nickname ?? ''}...`
+                    : isMyTurn
+                      ? isEn
+                        ? 'Your Turn!'
+                        : 'Giliranmu!'
+                      : isEn
+                        ? `${activePlayer?.nickname ?? ''}'s turn`
+                        : `Giliran ${activePlayer?.nickname ?? ''}`}
+                </span>
+
+                <span
+                  className="tabular"
+                  style={{
+                    padding: '4px 9px',
+                    borderRadius: 999,
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    background: turnSec <= 6 ? 'rgba(255, 77, 109, 0.3)' : 'rgba(8, 22, 17, 0.7)',
+                    color: turnSec <= 6 ? '#fecdd3' : '#d1fae5',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Clock size={11} />
+                  {turnSec}s
+                </span>
+              </div>
+
+              <ViewModeToggle3D
+                mode={viewMode}
+                onChange={setViewMode}
+                locale={locale}
+                disabled3d={!webglSupported}
+              />
+            </div>
+
+            <div className="cb-3d-viewport">
+              <CapsaBantingScene3D
+                view={view}
+                locale={locale}
+                isSpectator={isSpectator}
+                onWebGLContextLost={() => {
+                  setWebglSupported(false);
+                  setViewMode('2d');
+                }}
+              />
+            </div>
+
+            <div className="cb-3d-footer">{view.lastEvent || (isEn ? 'Capsa Banting • Big Two' : 'Capsa Banting • Big Two')}</div>
+          </div>
+        ) : (
         <div className="cb-felt">
+          {/* 2D Header with View Mode Toggle */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+            <ViewModeToggle3D
+              mode={viewMode}
+              onChange={setViewMode}
+              locale={locale}
+              disabled3d={!webglSupported}
+            />
+          </div>
+
           {/* Top seat roster */}
           <div className="cb-seats">
             {seatPlayers.map((player) => (
@@ -995,6 +1132,7 @@ export function CapsaBantingStage({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Player Hand Dock */}
