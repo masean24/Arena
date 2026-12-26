@@ -7,6 +7,7 @@ import {
   type SupporterEntitlement,
 } from '@arenaverse/config';
 import { getRealtimeHttpUrl } from '@/lib/realtime-client';
+import { migrateEmpireState } from './engine';
 
 export const JURAGAN_STORAGE_KEY = 'arenaverse_juragan_meja_v1';
 
@@ -67,7 +68,7 @@ export function loadLocalEmpire(): CafeEmpireState | null {
     const raw = window.localStorage.getItem(JURAGAN_STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    return isValidEmpireState(parsed) ? parsed : null;
+    return isValidEmpireState(parsed) ? migrateEmpireState(parsed) : null;
   } catch {
     return null;
   }
@@ -347,7 +348,7 @@ export async function loadCafeFromSupabase(
       .eq('user_id', userId)
       .maybeSingle();
     if (error || !data || !isRecord(data)) return null;
-    return isValidEmpireState(data.state_json) ? data.state_json : null;
+    return isValidEmpireState(data.state_json) ? migrateEmpireState(data.state_json) : null;
   } catch {
     return null;
   }

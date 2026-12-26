@@ -1448,3 +1448,184 @@
     padding: 6px;
   }
 }
+
+/* ── v2.0 Papikos-Style City World Bar & Supply Chain ── */
+.jm-city-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 2px;
+}
+
+.jm-city-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.jm-city-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 180, 90, 0.28);
+  background: rgba(24, 17, 13, 0.92);
+  color: var(--av-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.jm-city-pill:hover {
+  border-color: rgba(226, 180, 90, 0.65);
+  color: var(--av-text);
+}
+
+.jm-city-pill[data-active='true'] {
+  background: linear-gradient(135deg, rgba(226, 180, 90, 0.28), rgba(30, 168, 118, 0.24));
+  border-color: rgba(240, 203, 123, 0.85);
+  color: #FFF4D4;
+  box-shadow: 0 0 12px rgba(226, 180, 90, 0.22);
+}
+
+.jm-city-pill.is-locked {
+  border-style: dashed;
+  opacity: 0.9;
+}
+
+.jm-market-ticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid rgba(226, 180, 90, 0.35);
+  background: rgba(226, 180, 90, 0.12);
+  color: #F3D999;
+}
+
+.jm-market-ticker.is-emerald {
+  border-color: rgba(30, 168, 118, 0.55);
+  background: rgba(30, 168, 118, 0.16);
+  color: #7EE8C0;
+}
+
+.jm-market-ticker.is-coral {
+  border-color: rgba(229, 83, 75, 0.55);
+  background: rgba(229, 83, 75, 0.16);
+  color: #FCA5A5;
+}
+
+.jm-market-ticker.is-amber {
+  border-color: rgba(245, 158, 11, 0.6);
+  background: rgba(245, 158, 11, 0.18);
+  color: #FDE68A;
+}
+
+.jm-city-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1120 / 620;
+  max-height: 540px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #171113;
+  border: 1px solid rgba(226, 180, 90, 0.2);
+}
+
+.jm-city-viewport > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.jm-interior-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 2px;
+}
+
+.jm-floor-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(18, 13, 10, 0.85);
+  border: 1px solid rgba(226, 180, 90, 0.28);
+}
+
+.jm-floor-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--av-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.jm-floor-btn[data-active='true'] {
+  background: rgba(226, 180, 90, 0.22);
+  color: #FFF4D4;
+}
+
+.jm-supply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(60, 184, 176, 0.35);
+  background:
+    radial-gradient(380px 180px at 8% 10%, rgba(60, 184, 176, 0.14), transparent 72%),
+    linear-gradient(145deg, #211813 0%, #16100C 100%);
+}
+
+.jm-supply-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .jm-city-viewport {
+    aspect-ratio: 1120 / 620;
+    max-height: 360px;
+  }
+  .jm-city-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .jm-city-pills {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    scrollbar-width: none;
+  }
+  .jm-city-pills::-webkit-scrollbar {
+    display: none;
+  }
+  .jm-city-pill {
+    flex-shrink: 0;
+  }
+  .jm-market-ticker {
+    justify-content: center;
+    text-align: center;
+  }
+}

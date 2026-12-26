@@ -1,34 +1,55 @@
 import {
+  BRANCH_MANAGER_DAILY_WAGE,
+  BRANCH_MANAGER_HIRE_COST,
+  BRANCH_MANAGER_PASSIVE_MULT,
   CAFE_TIERS,
+  CENTRAL_KITCHEN_LEVELS,
+  CENTRAL_KITCHEN_PACK_COST,
+  CENTRAL_KITCHEN_PACK_UNITS,
   CITY_ASSETS,
   CITY_DISTRICTS,
+  CITY_REGIONS,
   DRAMA_EVENTS,
   JURAGAN_SHIFT_DURATION_SEC,
+  MARKET_CONDITIONS,
   NPC_ARCHETYPES,
+  SECOND_FLOOR_MAINTAIN_COST,
+  SECOND_FLOOR_ROOM_DEFS,
+  SECOND_FLOOR_UNLOCK_COST,
   SUPPORTER_COSMETICS,
+  TENANT_NAMES,
   formatRupiah,
   generateCafeCode,
+  getCafeCityDef,
   getCafeDistrictDef,
   getCafeGameShelfDef,
   getCafeMenuItemDef,
   getCafeStaffRoleDef,
   getCafeTierDef,
+  getCentralKitchenLevelDef,
   getCityAssetDef,
+  getMarketConditionDef,
   getNpcArchetype,
+  getSecondFloorRoomDef,
   type ActiveGuest,
   type BrewOrder,
   type CafeAssetId,
   type CafeBranchState,
+  type CafeCityId,
   type CafeDistrictId,
   type CafeEmpireState,
+  type CafePublicSnapshot,
   type CafeReview,
   type CafeStaffRole,
   type CafeStaffState,
-  type CafePublicSnapshot,
+  type CentralKitchenState,
   type DailySummary,
   type DramaEventInstance,
   type DuelChallenge,
   type LocalizedText,
+  type MarketConditionId,
+  type SecondFloorRoomState,
+  type SecondFloorRoomType,
   type SupporterCosmeticId,
   type SupporterEntitlement,
 } from '@arenaverse/config';
@@ -129,27 +150,61 @@ function getShelfAppealBonus(state: CafeEmpireState): number {
   return total;
 }
 
+const VALID_CITY_IDS = new Set<CafeCityId>(CITY_REGIONS.map((c) => c.id));
+const VALID_MARKET_IDS = new Set<MarketConditionId>(MARKET_CONDITIONS.map((m) => m.id));
+const VALID_ROOM_TYPES = new Set<SecondFloorRoomType>(SECOND_FLOOR_ROOM_DEFS.map((r) => r.type));
+
+function createDefaultCentralKitchen(): CentralKitchenState {
+  return { level: 0, pantryStock: 0, autoDistribute: true };
+}
+
+function createDefaultSecondFloor() {
+  return { unlocked: false, rooms: [] as SecondFloorRoomState[] };
+}
+
+function rollMarketCondition(rng: () => number): MarketConditionId {
+  const roll = rng();
+  if (roll < 0.36) return 'normal';
+  if (roll < 0.52) return 'beans_sale';
+  if (roll < 0.68) return 'noodle_surge';
+  if (roll < 0.84) return 'bulk_promo';
+  return 'festival_rush';
+}
+
 function calculateOrderBill(
   menuId: string,
   gameId: string,
   districtId: CafeDistrictId,
+  marketConditionId: MarketConditionId = 'normal',
 ): number {
   const menu = getCafeMenuItemDef(menuId);
   const game = getCafeGameShelfDef(gameId);
   const district = getCafeDistrictDef(districtId);
+  const city = getCafeCityDef(district.cityId);
+  const market = getMarketConditionDef(marketConditionId);
   const base = (menu?.sellPrice ?? 10000) + (game?.tableFee ?? 6000);
-  return Math.round(base * district.revenueMultiplier);
+  return Math.round(
+    base * district.revenueMultiplier * city.cafeRevenueMultiplier * market.revenueMultiplier,
+  );
 }
 
 function calculateOrderTip(
   guest: ActiveGuest,
   districtId: CafeDistrictId,
   affinity: number,
+  marketConditionId: MarketConditionId = 'normal',
 ): number {
   const district = getCafeDistrictDef(districtId);
+  const city = getCafeCityDef(district.cityId);
+  const market = getMarketConditionDef(marketConditionId);
   const patienceFactor = 0.5 + 0.5 * (Math.max(0, Math.min(100, guest.patience)) / 100);
   const affinityBonus = Math.max(0, affinity) * 1500;
-  return Math.round((guest.tipBonus * patienceFactor + affinityBonus) * district.tipMultiplier);
+  return Math.round(
+    (guest.tipBonus * patienceFactor + affinityBonus) *
+      district.tipMultiplier *
+      city.cafeRevenueMultiplier *
+      market.revenueMultiplier,
+  );
 }
 
 function findFreeCleanTable(state: CafeEmpireState): number | null {
@@ -229,7 +284,12 @@ function spawnGuest(
   }
 
   const hasDuelGame = unlockedGames.some((id) => getCafeGameShelfDef(id)?.duelSupported);
-  const totalBill = calculateOrderBill(menuId, gameId, state.activeBranchId);
+  const totalBill = calculateOrderBill(
+    menuId,
+    gameId,
+    state.activeBranchId,
+    state.marketConditionId,
+  );
 
   return {
     id: `guest-d${state.day}-t${tableId}-${Math.round(state.shiftElapsedSec * 10)}-${Math.floor(rng() * 10000)}`,
@@ -351,7 +411,7 @@ function applyServeToState(
   }
 
   const affinity = state.npcAffinity[guest.npcId] ?? 0;
-  const tip = calculateOrderTip(guest, state.activeBranchId, affinity);
+  const tip = calculateOrderTip(guest, state.activeBranchId, affinity, state.marketConditionId);
   const earned = guest.totalBill + tip;
 
   return {
@@ -468,6 +528,89 @@ function buildDailyReviews(
   return reviews;
 }
 
+export function migrateEmpireState(raw: CafeEmpireState): CafeEmpireState {
+  const activeCityId: CafeCityId =
+    raw.activeCityId && VALID_CITY_IDS.has(raw.activeCityId)
+      ? raw.activeCityId
+      : 'nusantara';
+
+  const rawCities = Array.isArray(raw.unlockedCityIds) ? raw.unlockedCityIds : [];
+  const citySet = new Set<CafeCityId>(['nusantara']);
+  for (const cid of rawCities) {
+    if (VALID_CITY_IDS.has(cid)) citySet.add(cid);
+  }
+  const unlockedCityIds = [...citySet];
+
+  const rawKitchen = raw.centralKitchen as Partial<CentralKitchenState> | undefined;
+  const rawLevel =
+    rawKitchen && typeof rawKitchen.level === 'number'
+      ? Math.max(0, Math.min(3, Math.floor(rawKitchen.level)))
+      : 0;
+  const centralKitchen: CentralKitchenState = {
+    level: rawLevel as 0 | 1 | 2 | 3,
+    pantryStock:
+      rawKitchen && typeof rawKitchen.pantryStock === 'number' && Number.isFinite(rawKitchen.pantryStock)
+        ? Math.max(0, Math.floor(rawKitchen.pantryStock))
+        : 0,
+    autoDistribute:
+      rawKitchen && typeof rawKitchen.autoDistribute === 'boolean'
+        ? rawKitchen.autoDistribute
+        : true,
+  };
+
+  const marketConditionId: MarketConditionId =
+    raw.marketConditionId && VALID_MARKET_IDS.has(raw.marketConditionId)
+      ? raw.marketConditionId
+      : 'normal';
+
+  const branches: CafeBranchState[] = raw.branches.map((b) => {
+    const rawSf = (b as Partial<CafeBranchState>).secondFloor;
+    const rawRooms = rawSf && Array.isArray(rawSf.rooms) ? rawSf.rooms : [];
+    const normalizedRooms: SecondFloorRoomState[] = rawRooms
+      .filter((r) => r && VALID_ROOM_TYPES.has(r.type) && r.slot >= 0 && r.slot <= 3)
+      .map((r) => {
+        const def = getSecondFloorRoomDef(r.type);
+        return {
+          slot: r.slot,
+          type: r.type,
+          tenantName: typeof r.tenantName === 'string' && r.tenantName ? r.tenantName : TENANT_NAMES[r.slot % TENANT_NAMES.length].name,
+          tenantRole: typeof r.tenantRole === 'string' && r.tenantRole ? r.tenantRole : TENANT_NAMES[r.slot % TENANT_NAMES.length].role,
+          condition: typeof r.condition === 'number' && Number.isFinite(r.condition) ? Math.max(0, Math.min(100, r.condition)) : 100,
+          rentPerDay: typeof r.rentPerDay === 'number' && r.rentPerDay > 0 ? r.rentPerDay : def.dailyRent,
+        };
+      });
+
+    return {
+      ...b,
+      hasManager: typeof b.hasManager === 'boolean' ? b.hasManager : false,
+      secondFloor: {
+        unlocked: Boolean(rawSf?.unlocked),
+        rooms: normalizedRooms,
+      },
+    };
+  });
+
+  const normalizedActiveCity: CafeCityId = unlockedCityIds.includes(activeCityId)
+    ? activeCityId
+    : 'nusantara';
+
+  return {
+    ...raw,
+    activeCityId: normalizedActiveCity,
+    unlockedCityIds,
+    centralKitchen,
+    marketConditionId,
+    branches,
+    assets: Array.isArray(raw.assets) ? raw.assets : [],
+    recentReviews: Array.isArray(raw.recentReviews) ? raw.recentReviews : [],
+    eventHistoryIds: Array.isArray(raw.eventHistoryIds) ? raw.eventHistoryIds : [],
+    npcAffinity: raw.npcAffinity && typeof raw.npcAffinity === 'object' ? raw.npcAffinity : {},
+    activeGuests: Array.isArray(raw.activeGuests) ? raw.activeGuests : [],
+    brewQueue: Array.isArray(raw.brewQueue) ? raw.brewQueue : [],
+    dirtyTableIds: Array.isArray(raw.dirtyTableIds) ? raw.dirtyTableIds : [],
+  };
+}
+
 export function createInitialEmpire(cafeName?: string, cafeCode?: string): CafeEmpireState {
   const cleanName = (cafeName?.trim() || 'Warkop Arena').slice(0, 32);
   const cleanCode = (cafeCode?.trim() || generateCafeCode()).toUpperCase();
@@ -481,6 +624,8 @@ export function createInitialEmpire(cafeName?: string, cafeCode?: string): CafeE
     dayOrdersServed: 0,
     dayLostGuests: 0,
     unlockedAtDay: 1,
+    hasManager: false,
+    secondFloor: createDefaultSecondFloor(),
   };
 
   const baseState: CafeEmpireState = {
@@ -498,9 +643,13 @@ export function createInitialEmpire(cafeName?: string, cafeCode?: string): CafeE
     duelsPlayed: 0,
     dayDuelBonus: 0,
     dayRatingDeltaAccum: 0,
+    activeCityId: 'nusantara',
+    unlockedCityIds: ['nusantara'],
     activeBranchId: 'kampus',
     branches: [starterBranch],
     assets: [],
+    centralKitchen: createDefaultCentralKitchen(),
+    marketConditionId: 'normal',
     unlockedGameIds: [...STARTER_GAMES],
     unlockedMenuIds: [...STARTER_MENU],
     supporter: {
@@ -547,9 +696,15 @@ export function getActiveBranch(state: CafeEmpireState): CafeBranchState {
 export function getEffectiveRestockCost(state: CafeEmpireState, menuId: string): number {
   const item = getCafeMenuItemDef(menuId);
   if (!item) return 0;
-  return hasAsset(state, 'mesin-roastery')
-    ? Math.round(item.restockCost * 0.75)
-    : item.restockCost;
+  const roasteryMult = hasAsset(state, 'mesin-roastery') ? 0.75 : 1.0;
+  const marketMult = getMarketConditionDef(state.marketConditionId).restockMultiplier;
+  return Math.round(item.restockCost * roasteryMult * marketMult);
+}
+
+export function getEffectivePantryPackCost(state: CafeEmpireState): number {
+  const vanMult = hasAsset(state, 'mobil-box') ? 0.8 : 1.0;
+  const marketMult = getMarketConditionDef(state.marketConditionId).restockMultiplier;
+  return Math.round(CENTRAL_KITCHEN_PACK_COST * vanMult * marketMult);
 }
 
 export function getEffectiveGameUnlockCost(state: CafeEmpireState, gameId: string): number {
@@ -560,25 +715,59 @@ export function getEffectiveGameUnlockCost(state: CafeEmpireState, gameId: strin
     : game.unlockCost;
 }
 
+export function getBranchSecondFloorRent(
+  _state: CafeEmpireState,
+  branch: CafeBranchState,
+): number {
+  if (!branch.secondFloor?.unlocked || branch.secondFloor.rooms.length === 0) {
+    return 0;
+  }
+  const district = getCafeDistrictDef(branch.id);
+  const city = getCafeCityDef(district.cityId);
+  const total = branch.secondFloor.rooms.reduce((sum, room) => {
+    const condFactor = Math.max(0.4, Math.min(1, room.condition / 100));
+    return sum + room.rentPerDay * city.kosRentMultiplier * condFactor;
+  }, 0);
+  return Math.round(total);
+}
+
+export function getTotalSecondFloorRent(state: CafeEmpireState): number {
+  return state.branches.reduce((sum, b) => sum + getBranchSecondFloorRent(state, b), 0);
+}
+
 function getBranchPassiveProfit(branch: CafeBranchState): number {
   const district = getCafeDistrictDef(branch.id);
+  const city = getCafeCityDef(district.cityId);
   const factor = TIER_PASSIVE_FACTOR[branch.tier];
-  return Math.max(0, Math.round(district.passiveBaseProfit * factor - district.dailyRent * 0.45));
+  const base = Math.max(0, district.passiveBaseProfit * factor - district.dailyRent * 0.45);
+  const managerMult = branch.hasManager ? BRANCH_MANAGER_PASSIVE_MULT : 1.0;
+  return Math.max(0, Math.round(base * city.cafeRevenueMultiplier * managerMult));
 }
 
 export function getTotalDailyPassiveIncome(state: CafeEmpireState): number {
   const branchPassive = state.branches
     .filter((b) => b.id !== state.activeBranchId)
     .reduce((sum, b) => sum + getBranchPassiveProfit(b), 0);
+  const secondFloorRent = getTotalSecondFloorRent(state);
   const assetPassive = state.assets.reduce(
     (sum, a) => sum + (getCityAssetDef(a.id)?.dailyIncome ?? 0),
     0,
   );
-  return branchPassive + assetPassive;
+  return branchPassive + secondFloorRent + assetPassive;
 }
 
 export function computeNetWorth(state: CafeEmpireState): number {
   let total = state.cash;
+
+  for (const cityId of state.unlockedCityIds) {
+    total += getCafeCityDef(cityId).unlockCost;
+  }
+
+  for (const levelDef of CENTRAL_KITCHEN_LEVELS) {
+    if (levelDef.level > 0 && levelDef.level <= state.centralKitchen.level) {
+      total += levelDef.upgradeCost;
+    }
+  }
 
   for (const branch of state.branches) {
     const district = getCafeDistrictDef(branch.id);
@@ -586,6 +775,15 @@ export function computeNetWorth(state: CafeEmpireState): number {
     for (const tierDef of CAFE_TIERS) {
       if (tierDef.tier > 1 && tierDef.tier <= branch.tier) {
         total += tierDef.upgradeCost;
+      }
+    }
+    if (branch.hasManager) {
+      total += BRANCH_MANAGER_HIRE_COST;
+    }
+    if (branch.secondFloor?.unlocked) {
+      total += SECOND_FLOOR_UNLOCK_COST;
+      for (const room of branch.secondFloor.rooms) {
+        total += getSecondFloorRoomDef(room.type).buildCost;
       }
     }
   }
@@ -817,6 +1015,8 @@ export function closeDayAndSummarize(
     .filter((b) => b.id !== state.activeBranchId)
     .reduce((sum, b) => sum + getBranchPassiveProfit(b), 0);
 
+  const secondFloorRentIncome = getTotalSecondFloorRent(state);
+
   let assetPassiveIncome = 0;
   let assetRatingBonus = 0;
   for (const owned of state.assets) {
@@ -826,24 +1026,35 @@ export function closeDayAndSummarize(
     assetRatingBonus += def.dailyRatingBonus;
   }
 
-  const rentExpense = activeDistrict.dailyRent + activeTier.dailyMaintenance;
-  const wageExpense = state.branches.reduce(
-    (total, branch) =>
-      total +
-      branch.staff.reduce(
-        (bTotal, staff) =>
-          bTotal + getCafeStaffRoleDef(staff.role).dailyWageByLevel[staff.level - 1],
-        0,
-      ),
-    0,
-  );
+  const centralKitchenUpkeep = getCentralKitchenLevelDef(state.centralKitchen.level).dailyUpkeep;
+  const rentExpense = activeDistrict.dailyRent + activeTier.dailyMaintenance + centralKitchenUpkeep;
+  const wageExpense = state.branches.reduce((total, branch) => {
+    const staffWages = branch.staff.reduce(
+      (bTotal, staff) =>
+        bTotal + getCafeStaffRoleDef(staff.role).dailyWageByLevel[staff.level - 1],
+      0,
+    );
+    const managerWage = branch.hasManager ? BRANCH_MANAGER_DAILY_WAGE : 0;
+    return total + staffWages + managerWage;
+  }, 0);
 
   const duelBonus = state.dayDuelBonus;
   const netProfit =
-    activeRevenue + branchPassiveIncome + assetPassiveIncome + duelBonus - rentExpense - wageExpense;
+    activeRevenue +
+    branchPassiveIncome +
+    secondFloorRentIncome +
+    assetPassiveIncome +
+    duelBonus -
+    rentExpense -
+    wageExpense;
 
   // activeRevenue and duelBonus were already settled into cash during the shift.
-  const endOfDayCashDelta = branchPassiveIncome + assetPassiveIncome - rentExpense - wageExpense;
+  const endOfDayCashDelta =
+    branchPassiveIncome +
+    secondFloorRentIncome +
+    assetPassiveIncome -
+    rentExpense -
+    wageExpense;
   const nextCash = Math.max(0, Math.round(state.cash + endOfDayCashDelta));
   const nextReputation = clampRating(state.reputation + assetRatingBonus);
   const ratingDelta = Math.round((state.dayRatingDeltaAccum + assetRatingBonus) * 100) / 100;
@@ -854,6 +1065,7 @@ export function closeDayAndSummarize(
     activeBranchName: { ...activeDistrict.name },
     activeRevenue,
     branchPassiveIncome,
+    secondFloorRentIncome,
     assetPassiveIncome,
     duelBonus,
     rentExpense,
@@ -862,6 +1074,7 @@ export function closeDayAndSummarize(
     ordersServed: activeBranch.dayOrdersServed,
     lostGuests: activeBranch.dayLostGuests,
     ratingDelta,
+    marketConditionId: state.marketConditionId,
     newReviews,
   };
 
@@ -870,12 +1083,30 @@ export function closeDayAndSummarize(
     nextReviews = appendReview(nextReviews, rev);
   }
 
+  // Degrade second floor room conditions by 8..12% per day (floor at 35%).
+  const nextBranches = state.branches.map((b) => {
+    if (!b.secondFloor?.unlocked || b.secondFloor.rooms.length === 0) {
+      return b;
+    }
+    return {
+      ...b,
+      secondFloor: {
+        ...b.secondFloor,
+        rooms: b.secondFloor.rooms.map((room) => ({
+          ...room,
+          condition: Math.max(35, room.condition - Math.round(8 + rng() * 4)),
+        })),
+      },
+    };
+  });
+
   return {
     ...state,
     phase: 'night',
     shiftElapsedSec: state.shiftDurationSec,
     cash: nextCash,
     reputation: nextReputation,
+    branches: nextBranches,
     recentReviews: nextReviews,
     dailySummary: summary,
     pendingEvent: null,
@@ -887,7 +1118,10 @@ export function closeDayAndSummarize(
   };
 }
 
-export function startNextDay(state: CafeEmpireState): CafeEmpireState {
+export function startNextDay(
+  state: CafeEmpireState,
+  rng: () => number = Math.random,
+): CafeEmpireState {
   const nextDay = state.day + 1;
   const resetBranches = state.branches.map((b) => ({
     ...b,
@@ -895,6 +1129,7 @@ export function startNextDay(state: CafeEmpireState): CafeEmpireState {
     dayOrdersServed: 0,
     dayLostGuests: 0,
   }));
+  const nextMarketConditionId = rollMarketCondition(rng);
 
   const reopened: CafeEmpireState = {
     ...state,
@@ -903,6 +1138,7 @@ export function startNextDay(state: CafeEmpireState): CafeEmpireState {
     shiftElapsedSec: 0,
     dayDuelBonus: 0,
     dayRatingDeltaAccum: 0,
+    marketConditionId: nextMarketConditionId,
     branches: resetBranches,
     dailySummary: null,
     pendingEvent: null,
@@ -941,11 +1177,42 @@ export function tickCafeShift(
     activeGuests: state.activeGuests.map((g) => ({ ...g })),
     brewQueue: state.brewQueue.map((o) => ({ ...o })),
     dirtyTableIds: [...state.dirtyTableIds],
+    centralKitchen: { ...state.centralKitchen },
     branches: state.branches.map((b) => ({ ...b, menuStock: { ...b.menuStock } })),
   };
 
+  // 0. Central Kitchen auto-distribute low menu items in active branch.
+  if (
+    next.centralKitchen.level >= 1 &&
+    next.centralKitchen.autoDistribute &&
+    next.centralKitchen.pantryStock > 0
+  ) {
+    let pantryLeft = next.centralKitchen.pantryStock;
+    const branch = getActiveBranch(next);
+    const updatedStock = { ...branch.menuStock };
+    let refilled = false;
+    for (const menuId of next.unlockedMenuIds) {
+      if (pantryLeft <= 0) break;
+      const current = updatedStock[menuId] ?? 0;
+      if (current <= 1) {
+        updatedStock[menuId] = current + 4;
+        pantryLeft -= 1;
+        refilled = true;
+      }
+    }
+    if (refilled) {
+      next.centralKitchen = { ...next.centralKitchen, pantryStock: pantryLeft };
+      next.branches = updateBranch(next.branches, next.activeBranchId, (b) => ({
+        ...b,
+        menuStock: updatedStock,
+      }));
+    }
+  }
+
   const activeBranch = getActiveBranch(next);
   const district = getCafeDistrictDef(activeBranch.id);
+  const city = getCafeCityDef(district.cityId);
+  const market = getMarketConditionDef(next.marketConditionId);
   const baristas = activeBranch.staff.filter((s) => s.role === 'barista');
   const pelayans = activeBranch.staff.filter((s) => s.role === 'pelayan');
 
@@ -1009,7 +1276,12 @@ export function tickCafeShift(
         if (rng() < 0.45) {
           dirtySet.add(guest.tableId);
         }
-        extraBonusCash += Math.round((3000 + guest.tipBonus * 0.25) * district.tipMultiplier);
+        extraBonusCash += Math.round(
+          (3000 + guest.tipBonus * 0.25) *
+            district.tipMultiplier *
+            city.cafeRevenueMultiplier *
+            market.revenueMultiplier,
+        );
       } else {
         remainingGuests.push({ ...guest, playTimeRemainingSec });
       }
@@ -1328,6 +1600,14 @@ export function unlockCityBranch(
   if (!district) {
     return { state, ok: false, error: 'Distrik tidak ditemukan.' };
   }
+  if (!state.unlockedCityIds.includes(district.cityId)) {
+    const cityDef = getCafeCityDef(district.cityId);
+    return {
+      state,
+      ok: false,
+      error: `Buka kota ${cityDef.name.id} terlebih dahulu.`,
+    };
+  }
   const maxTier = getMaxTier(state);
   const meetsReq =
     state.branches.length >= district.requiredBranchesOrTier ||
@@ -1356,6 +1636,8 @@ export function unlockCityBranch(
     dayOrdersServed: 0,
     dayLostGuests: 0,
     unlockedAtDay: state.day,
+    hasManager: false,
+    secondFloor: createDefaultSecondFloor(),
   };
 
   return {
@@ -1376,12 +1658,14 @@ export function switchActiveBranch(
   if (!state.branches.some((b) => b.id === districtId)) {
     return { state, ok: false, error: 'Cabang ini belum dibuka.' };
   }
-  if (state.activeBranchId === districtId) {
+  const district = getCafeDistrictDef(districtId);
+  if (state.activeBranchId === districtId && state.activeCityId === district.cityId) {
     return { state, ok: true };
   }
 
   const switched: CafeEmpireState = {
     ...state,
+    activeCityId: district.cityId,
     activeBranchId: districtId,
     activeGuests: [],
     brewQueue: [],
@@ -1404,6 +1688,397 @@ export function switchActiveBranch(
   }
 
   return { ok: true, state: switched };
+}
+
+export function unlockCity(state: CafeEmpireState, cityId: CafeCityId): ActionResult {
+  const city = CITY_REGIONS.find((c) => c.id === cityId);
+  if (!city) {
+    return { state, ok: false, error: 'Kota tidak ditemukan.' };
+  }
+  if (state.unlockedCityIds.includes(cityId)) {
+    return { state, ok: false, error: 'Kota ini sudah dibuka.' };
+  }
+  if (state.branches.length < city.requiredBranches) {
+    return {
+      state,
+      ok: false,
+      error: `Butuh minimal ${city.requiredBranches} cabang untuk membuka ${city.name.id}.`,
+    };
+  }
+  if (state.cash < city.unlockCost) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(city.unlockCost)}).`,
+    };
+  }
+
+  const hasStarter = state.branches.some((b) => b.id === city.starterDistrictId);
+  const starterBranch: CafeBranchState = {
+    id: city.starterDistrictId,
+    tier: 1,
+    staff: [],
+    menuStock: makeStarterStock(),
+    dayRevenue: 0,
+    dayOrdersServed: 0,
+    dayLostGuests: 0,
+    unlockedAtDay: state.day,
+    hasManager: false,
+    secondFloor: createDefaultSecondFloor(),
+  };
+
+  const nextState: CafeEmpireState = {
+    ...state,
+    cash: state.cash - city.unlockCost,
+    activeCityId: cityId,
+    unlockedCityIds: [...state.unlockedCityIds, cityId],
+    activeBranchId: city.starterDistrictId,
+    branches: hasStarter ? state.branches : [...state.branches, starterBranch],
+    activeGuests: [],
+    brewQueue: [],
+    dirtyTableIds: [],
+    pendingEvent: null,
+    pendingDuel: null,
+    nextSpawnInSec: 4.5,
+    lastSavedAt: nowIso(),
+  };
+
+  if (nextState.phase === 'open') {
+    const welcomeGuest = spawnGuest(nextState, () => 0.2, { tableId: 0 });
+    return {
+      ok: true,
+      state: {
+        ...nextState,
+        activeGuests: welcomeGuest ? [welcomeGuest] : [],
+      },
+    };
+  }
+
+  return { ok: true, state: nextState };
+}
+
+export function switchActiveCity(state: CafeEmpireState, cityId: CafeCityId): ActionResult {
+  const city = CITY_REGIONS.find((c) => c.id === cityId);
+  if (!city) {
+    return { state, ok: false, error: 'Kota tidak ditemukan.' };
+  }
+  if (!state.unlockedCityIds.includes(cityId)) {
+    return { state, ok: false, error: `Kota ${city.name.id} belum dibuka.` };
+  }
+  const branchInCity = state.branches.find((b) => getCafeDistrictDef(b.id).cityId === cityId);
+  if (
+    state.activeCityId === cityId &&
+    (!branchInCity || getCafeDistrictDef(state.activeBranchId).cityId === cityId)
+  ) {
+    return { state, ok: true };
+  }
+
+  if (!branchInCity) {
+    return {
+      ok: true,
+      state: {
+        ...state,
+        activeCityId: cityId,
+        lastSavedAt: nowIso(),
+      },
+    };
+  }
+
+  const switched: CafeEmpireState = {
+    ...state,
+    activeCityId: cityId,
+    activeBranchId: branchInCity.id,
+    activeGuests: [],
+    brewQueue: [],
+    dirtyTableIds: [],
+    pendingEvent: null,
+    pendingDuel: null,
+    nextSpawnInSec: 4.5,
+    lastSavedAt: nowIso(),
+  };
+
+  if (switched.phase === 'open') {
+    const welcomeGuest = spawnGuest(switched, () => 0.25, { tableId: 0 });
+    return {
+      ok: true,
+      state: {
+        ...switched,
+        activeGuests: welcomeGuest ? [welcomeGuest] : [],
+      },
+    };
+  }
+
+  return { ok: true, state: switched };
+}
+
+export function hireBranchManager(
+  state: CafeEmpireState,
+  branchId?: CafeDistrictId,
+): ActionResult {
+  const targetId = branchId ?? state.activeBranchId;
+  const branch = state.branches.find((b) => b.id === targetId);
+  if (!branch) {
+    return { state, ok: false, error: 'Cabang belum dimiliki.' };
+  }
+  if (branch.hasManager) {
+    return { state, ok: false, error: 'Cabang ini sudah memiliki Manajer.' };
+  }
+  if (state.cash < BRANCH_MANAGER_HIRE_COST) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(BRANCH_MANAGER_HIRE_COST)}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - BRANCH_MANAGER_HIRE_COST,
+      branches: updateBranch(state.branches, targetId, (b) => ({
+        ...b,
+        hasManager: true,
+      })),
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function unlockSecondFloor(
+  state: CafeEmpireState,
+  branchId?: CafeDistrictId,
+): ActionResult {
+  const targetId = branchId ?? state.activeBranchId;
+  const branch = state.branches.find((b) => b.id === targetId);
+  if (!branch) {
+    return { state, ok: false, error: 'Cabang belum dimiliki.' };
+  }
+  if (branch.tier < 2) {
+    return { state, ok: false, error: 'Butuh cabang minimal Tier 2 untuk membuka Lantai 2.' };
+  }
+  if (branch.secondFloor?.unlocked) {
+    return { state, ok: false, error: 'Lantai 2 cabang ini sudah terbuka.' };
+  }
+  if (state.cash < SECOND_FLOOR_UNLOCK_COST) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(SECOND_FLOOR_UNLOCK_COST)}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - SECOND_FLOOR_UNLOCK_COST,
+      branches: updateBranch(state.branches, targetId, (b) => ({
+        ...b,
+        secondFloor: { unlocked: true, rooms: [] },
+      })),
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function buildSecondFloorRoom(
+  state: CafeEmpireState,
+  slot: 0 | 1 | 2 | 3,
+  roomType: SecondFloorRoomType,
+  branchId?: CafeDistrictId,
+): ActionResult {
+  const targetId = branchId ?? state.activeBranchId;
+  const branchIdx = state.branches.findIndex((b) => b.id === targetId);
+  if (branchIdx === -1) {
+    return { state, ok: false, error: 'Cabang belum dimiliki.' };
+  }
+  const branch = state.branches[branchIdx];
+  if (!branch.secondFloor?.unlocked) {
+    return { state, ok: false, error: 'Lantai 2 cabang ini belum dibuka.' };
+  }
+  const def = SECOND_FLOOR_ROOM_DEFS.find((r) => r.type === roomType);
+  if (!def) {
+    return { state, ok: false, error: 'Tipe ruangan tidak ditemukan.' };
+  }
+
+  const existing = branch.secondFloor.rooms.find((r) => r.slot === slot);
+  if (existing) {
+    const existingDef = getSecondFloorRoomDef(existing.type);
+    if (def.buildCost <= existingDef.buildCost) {
+      return {
+        state,
+        ok: false,
+        error: 'Tidak dapat mengganti ke tipe kamar yang sama atau lebih murah.',
+      };
+    }
+  }
+
+  if (state.cash < def.buildCost) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(def.buildCost)}).`,
+    };
+  }
+
+  const pickedTenant = TENANT_NAMES[(state.day + slot + branchIdx) % TENANT_NAMES.length];
+  const nextRoom: SecondFloorRoomState = {
+    slot,
+    type: roomType,
+    tenantName: existing ? existing.tenantName : pickedTenant.name,
+    tenantRole: existing ? existing.tenantRole : pickedTenant.role,
+    condition: 100,
+    rentPerDay: def.dailyRent,
+  };
+
+  const nextRooms = [
+    ...branch.secondFloor.rooms.filter((r) => r.slot !== slot),
+    nextRoom,
+  ].sort((a, b) => a.slot - b.slot);
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - def.buildCost,
+      branches: updateBranch(state.branches, targetId, (b) => ({
+        ...b,
+        secondFloor: { ...b.secondFloor, rooms: nextRooms },
+      })),
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function maintainSecondFloorRoom(
+  state: CafeEmpireState,
+  slot: 0 | 1 | 2 | 3,
+  branchId?: CafeDistrictId,
+): ActionResult {
+  const targetId = branchId ?? state.activeBranchId;
+  const branch = state.branches.find((b) => b.id === targetId);
+  if (!branch || !branch.secondFloor?.unlocked) {
+    return { state, ok: false, error: 'Lantai 2 cabang ini belum dibuka.' };
+  }
+  const room = branch.secondFloor.rooms.find((r) => r.slot === slot);
+  if (!room) {
+    return { state, ok: false, error: 'Slot kamar masih kosong.' };
+  }
+  if (room.condition >= 100) {
+    return { state, ok: false, error: 'Kondisi kamar sudah 100% prima.' };
+  }
+  if (state.cash < SECOND_FLOOR_MAINTAIN_COST) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(SECOND_FLOOR_MAINTAIN_COST)}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - SECOND_FLOOR_MAINTAIN_COST,
+      branches: updateBranch(state.branches, targetId, (b) => ({
+        ...b,
+        secondFloor: {
+          ...b.secondFloor,
+          rooms: b.secondFloor.rooms.map((r) =>
+            r.slot === slot ? { ...r, condition: 100 } : r,
+          ),
+        },
+      })),
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function upgradeCentralKitchen(state: CafeEmpireState): ActionResult {
+  if (state.centralKitchen.level >= 3) {
+    return { state, ok: false, error: 'Central Kitchen sudah mencapai level maksimal.' };
+  }
+  const nextLevel = (state.centralKitchen.level + 1) as 1 | 2 | 3;
+  const nextDef = getCentralKitchenLevelDef(nextLevel);
+  if (state.cash < nextDef.upgradeCost) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(nextDef.upgradeCost)}).`,
+    };
+  }
+
+  const bonusStarterStock = state.centralKitchen.level === 0 ? 10 : 0;
+  const nextStock = Math.min(nextDef.capacity, state.centralKitchen.pantryStock + bonusStarterStock);
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - nextDef.upgradeCost,
+      centralKitchen: {
+        ...state.centralKitchen,
+        level: nextLevel,
+        pantryStock: nextStock,
+      },
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function buyPantryBulkStock(state: CafeEmpireState, packs = 1): ActionResult {
+  if (state.centralKitchen.level < 1) {
+    return { state, ok: false, error: 'Bangun Central Kitchen terlebih dahulu.' };
+  }
+  const count = Math.floor(packs);
+  if (!Number.isFinite(count) || count < 1) {
+    return { state, ok: false, error: 'Jumlah paket kulakan tidak valid.' };
+  }
+  const levelDef = getCentralKitchenLevelDef(state.centralKitchen.level);
+  if (state.centralKitchen.pantryStock >= levelDef.capacity) {
+    return { state, ok: false, error: 'Kapasitas pantry Central Kitchen sudah penuh.' };
+  }
+  const cost = getEffectivePantryPackCost(state) * count;
+  if (state.cash < cost) {
+    return {
+      state,
+      ok: false,
+      error: `Kas tidak cukup (butuh ${formatRupiah(cost)}).`,
+    };
+  }
+
+  const nextStock = Math.min(
+    levelDef.capacity,
+    state.centralKitchen.pantryStock + CENTRAL_KITCHEN_PACK_UNITS * count,
+  );
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - cost,
+      centralKitchen: {
+        ...state.centralKitchen,
+        pantryStock: nextStock,
+      },
+      lastSavedAt: nowIso(),
+    },
+  };
+}
+
+export function toggleCentralKitchenAuto(state: CafeEmpireState): ActionResult {
+  return {
+    ok: true,
+    state: {
+      ...state,
+      centralKitchen: {
+        ...state.centralKitchen,
+        autoDistribute: !state.centralKitchen.autoDistribute,
+      },
+      lastSavedAt: nowIso(),
+    },
+  };
 }
 
 export function purchaseCityAsset(state: CafeEmpireState, assetId: CafeAssetId): ActionResult {

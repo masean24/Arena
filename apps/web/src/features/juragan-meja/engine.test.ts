@@ -1,19 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BRANCH_MANAGER_DAILY_WAGE,
+  BRANCH_MANAGER_HIRE_COST,
+  BRANCH_MANAGER_PASSIVE_MULT,
   CAFE_GAME_SHELF,
+  CENTRAL_KITCHEN_LEVELS,
+  CENTRAL_KITCHEN_PACK_COST,
+  CENTRAL_KITCHEN_PACK_UNITS,
   CITY_ASSETS,
   CITY_DISTRICTS,
+  CITY_REGIONS,
   DRAMA_EVENTS,
   JURAGAN_SHIFT_DURATION_SEC,
+  SECOND_FLOOR_MAINTAIN_COST,
+  SECOND_FLOOR_UNLOCK_COST,
   SUPPORTER_COSMETICS,
+  getCafeCityDef,
   getCafeGameShelfDef,
   getCafeMenuItemDef,
   getCafeStaffRoleDef,
   getCafeTierDef,
+  getSecondFloorRoomDef,
+  type CafeEmpireState,
 } from '@arenaverse/config';
 import {
   applySupporterEntitlement,
   buildPublicSnapshot,
+  buildSecondFloorRoom,
+  buyPantryBulkStock,
   cleanTable,
   closeDayAndSummarize,
   computeNetWorth,
@@ -21,11 +35,17 @@ import {
   declineDuel,
   formatRupiah,
   getActiveBranch,
+  getBranchSecondFloorRent,
   getEffectiveGameUnlockCost,
+  getEffectivePantryPackCost,
   getEffectiveRestockCost,
   getTotalDailyPassiveIncome,
+  getTotalSecondFloorRent,
   hasAsset,
+  hireBranchManager,
   hireOrUpgradeStaff,
+  maintainSecondFloorRoom,
+  migrateEmpireState,
   purchaseCityAsset,
   renameCafe,
   resolveDramaChoice,
@@ -36,12 +56,17 @@ import {
   startBrewOrder,
   startNextDay,
   switchActiveBranch,
+  switchActiveCity,
   tickCafeShift,
+  toggleCentralKitchenAuto,
   toggleSupporterCosmetic,
+  unlockCity,
   unlockCityBranch,
   unlockGameOnShelf,
   unlockMenuItem,
+  unlockSecondFloor,
   upgradeBranchTier,
+  upgradeCentralKitchen,
 } from './engine';
 
 function seqRng(values: number[]): () => number {
@@ -354,9 +379,9 @@ describe('Juragan Meja Engine', () => {
     expect(nextDay.activeGuests).toHaveLength(1);
   });
 
-  it('purchases all 6 city assets, gates blackout choice on genset-senyap, and applies daily bonuses', () => {
+  it('purchases all city assets, gates blackout choice on genset-senyap, and applies daily bonuses', () => {
     let state = createInitialEmpire();
-    state = { ...state, cash: 10_000_000 };
+    state = { ...state, cash: 20_000_000 };
 
     const blackout = DRAMA_EVENTS.find((e) => e.id === 'mati-lampu-hujan')!;
     const withBlackout: typeof state = {
@@ -376,14 +401,15 @@ describe('Juragan Meja Engine', () => {
     const blocked = resolveDramaChoice(withBlackout, 'nyalakan-genset');
     expect(blocked.ok).toBe(false);
 
-    // Buy all 6 city assets
+    // Buy all city assets (including mobil-box, kontrakan-3pintu, ruko-sewa, villa-boardgame)
     for (const asset of CITY_ASSETS) {
       const res = purchaseCityAsset(state, asset.id);
       expect(res.ok).toBe(true);
       state = res.state;
       expect(hasAsset(state, asset.id)).toBe(true);
     }
-    expect(state.assets).toHaveLength(6);
+    expect(state.assets).toHaveLength(CITY_ASSETS.length);
+    expect(CITY_ASSETS.length).toBe(10);
 
     // Duplicate purchase blocked
     expect(purchaseCityAsset(state, 'genset-senyap').ok).toBe(false);
@@ -544,5 +570,419 @@ describe('Juragan Meja Engine', () => {
     expect(closed.dailySummary).not.toBeNull();
     expect(closed.cash).toBe(0);
     expect(closed.dailySummary!.rentExpense).toBe(25000);
+  });
+
+  // ── Engine 2.0 Tests (Fase 2A & 2B) ──
+
+  it('migrates legacy v1 saves safely via migrateEmpireState preserving cash, branches, and supporter cosmetics', () => {
+    const base = createInitialEmpire('Kopi Warisan', 'jm-old01');
+    const supporter = applySupporterEntitlement(base, {
+      isSupporter: true,
+      donorName: 'Bang Legacy',
+    });
+    const legacyRaw = {
+      ...supporter,
+      cash: 777000,
+    } as Record<string, unknown>;
+    delete legacyRaw.activeCityId;
+    delete legacyRaw.unlockedCityIds;
+    delete legacyRaw.centralKitchen;
+    delete legacyRaw.marketConditionId;
+    legacyRaw.branches = supporter.branches.map((b) => {
+      const copy = { ...b } as Record<string, unknown>;
+      delete copy.hasManager;
+      delete copy.secondFloor;
+      return copy;
+    });
+
+    const migrated = migrateEmpireState(legacyRaw as unknown as CafeEmpireState);
+    expect(migrated.activeCityId).toBe('nusantara');
+    expect(migrated.unlockedCityIds).toEqual(['nusantara']);
+    expect(migrated.centralKitchen).toEqual({
+      level: 0,
+      pantryStock: 0,
+      autoDistribute: true,
+    });
+    expect(migrated.marketConditionId).toBe('normal');
+    expect(migrated.branches[0].hasManager).toBe(false);
+    expect(migrated.branches[0].secondFloor).toEqual({ unlocked: false, rooms: [] });
+    expect(migrated.cash).toBe(777000);
+    expect(migrated.cafeName).toBe('Kopi Warisan');
+    expect(migrated.supporter.isSupporter).toBe(true);
+    expect(migrated.supporter.donorName).toBe('Bang Legacy');
+  });
+
+  it('unlocks Jogja and Bali cities with branch requirements and spawns starter kiosk branch', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 20_000_000 };
+
+    // Jogja requires 2 branches
+    expect(unlockCity(state, 'jogja').ok).toBe(false);
+    // Cannot buy a district inside a locked city
+    expect(unlockCityBranch(state, 'malioboro').ok).toBe(false);
+
+    state = upgradeBranchTier(state).state;
+    state = unlockCityBranch(state, 'alun-alun').state;
+    expect(state.branches).toHaveLength(2);
+
+    const jogjaDef = getCafeCityDef('jogja');
+    const cashBeforeJogja = state.cash;
+    const jogjaRes = unlockCity(state, 'jogja');
+    expect(jogjaRes.ok).toBe(true);
+    state = jogjaRes.state;
+    expect(state.cash).toBe(cashBeforeJogja - jogjaDef.unlockCost);
+    expect(state.unlockedCityIds).toContain('jogja');
+    expect(state.activeCityId).toBe('jogja');
+    expect(state.activeBranchId).toBe('pogung');
+    expect(state.branches.some((b) => b.id === 'pogung' && b.tier === 1)).toBe(true);
+    expect(state.activeGuests).toHaveLength(1);
+
+    // Duplicate city unlock rejected
+    expect(unlockCity(state, 'jogja').ok).toBe(false);
+
+    // Bali requires 4 branches (we have 3 now: kampus, alun-alun, pogung)
+    expect(unlockCity(state, 'bali').ok).toBe(false);
+    const malioboroRes = unlockCityBranch(state, 'malioboro');
+    expect(malioboroRes.ok).toBe(true);
+    state = malioboroRes.state;
+    expect(state.branches).toHaveLength(4);
+
+    const baliRes = unlockCity(state, 'bali');
+    expect(baliRes.ok).toBe(true);
+    state = baliRes.state;
+    expect(state.activeCityId).toBe('bali');
+    expect(state.activeBranchId).toBe('canggu');
+    expect(state.unlockedCityIds).toEqual(['nusantara', 'jogja', 'bali']);
+  });
+
+  it('switches active city cleanly and clears transient shift queues', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 15_000_000 };
+    state = upgradeBranchTier(state).state;
+    state = unlockCityBranch(state, 'alun-alun').state;
+    state = unlockCity(state, 'jogja').state;
+    state = {
+      ...state,
+      dirtyTableIds: [0],
+      brewQueue: [
+        {
+          id: 'b-temp',
+          guestId: 'g-temp',
+          tableId: 0,
+          menuId: 'kopi-tubruk',
+          elapsedSec: 1,
+          durationSec: 2,
+          ready: false,
+        },
+      ],
+    };
+
+    // Locked city cannot be switched to
+    expect(switchActiveCity(state, 'bali').ok).toBe(false);
+
+    const backRes = switchActiveCity(state, 'nusantara');
+    expect(backRes.ok).toBe(true);
+    expect(backRes.state.activeCityId).toBe('nusantara');
+    expect(getCafeCityDef(CITY_DISTRICTS.find((d) => d.id === backRes.state.activeBranchId)!.cityId).id).toBe('nusantara');
+    expect(backRes.state.dirtyTableIds).toHaveLength(0);
+    expect(backRes.state.brewQueue).toHaveLength(0);
+    expect(backRes.state.activeGuests).toHaveLength(1);
+  });
+
+  it('unlocks all 12 districts across the 3 cities when requirements are met', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 40_000_000 };
+    state = upgradeBranchTier(state).state;
+    state = upgradeBranchTier(state).state; // Tier 3 kampus
+    state = unlockCityBranch(state, 'alun-alun').state;
+    state = unlockCity(state, 'jogja').state; // adds pogung (3)
+    state = unlockCityBranch(state, 'scbd').state; // 4
+    state = unlockCity(state, 'bali').state; // adds canggu (5)
+
+    for (const district of CITY_DISTRICTS) {
+      if (state.branches.some((b) => b.id === district.id)) continue;
+      const res = unlockCityBranch(state, district.id);
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(state.branches).toHaveLength(12);
+    expect(CITY_REGIONS).toHaveLength(3);
+  });
+
+  it('enforces Tier 2 guard for unlockSecondFloor and supports room building and upgrade rules', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+
+    // Tier 1 cannot unlock second floor
+    expect(unlockSecondFloor(state).ok).toBe(false);
+    // Cannot build room before unlock
+    expect(buildSecondFloorRoom(state, 0, 'kos-mahasiswa').ok).toBe(false);
+
+    state = upgradeBranchTier(state).state; // Tier 2
+    const beforeUnlock = state.cash;
+    const unlocked = unlockSecondFloor(state);
+    expect(unlocked.ok).toBe(true);
+    state = unlocked.state;
+    expect(state.cash).toBe(beforeUnlock - SECOND_FLOOR_UNLOCK_COST);
+    expect(getActiveBranch(state).secondFloor.unlocked).toBe(true);
+    // Duplicate unlock fails
+    expect(unlockSecondFloor(state).ok).toBe(false);
+
+    const kosDef = getSecondFloorRoomDef('kos-mahasiswa');
+    const buildRes = buildSecondFloorRoom(state, 0, 'kos-mahasiswa');
+    expect(buildRes.ok).toBe(true);
+    state = buildRes.state;
+    const room0 = getActiveBranch(state).secondFloor.rooms[0];
+    expect(room0.slot).toBe(0);
+    expect(room0.type).toBe('kos-mahasiswa');
+    expect(room0.condition).toBe(100);
+    expect(room0.rentPerDay).toBe(kosDef.dailyRent);
+    const originalTenant = room0.tenantName;
+
+    // Same type or cheaper downgrade blocked
+    expect(buildSecondFloorRoom(state, 0, 'kos-mahasiswa').ok).toBe(false);
+
+    // Upgrade preserves existing tenant
+    const acRes = buildSecondFloorRoom(state, 0, 'kos-ac');
+    expect(acRes.ok).toBe(true);
+    const upgradedRoom = getActiveBranch(acRes.state).secondFloor.rooms[0];
+    expect(upgradedRoom.type).toBe('kos-ac');
+    expect(upgradedRoom.tenantName).toBe(originalTenant);
+    expect(upgradedRoom.rentPerDay).toBe(getSecondFloorRoomDef('kos-ac').dailyRent);
+  });
+
+  it('applies Jogja +25% kos rent multiplier, degrades condition nightly, and restores via maintainSecondFloorRoom', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 10_000_000 };
+    state = upgradeBranchTier(state).state;
+    state = unlockCityBranch(state, 'alun-alun').state;
+    state = unlockCity(state, 'jogja').state; // active is pogung (Jogja)
+    state = upgradeBranchTier(state).state; // pogung Tier 2
+    state = unlockSecondFloor(state).state;
+    state = buildSecondFloorRoom(state, 0, 'kos-mahasiswa').state;
+
+    const kosBaseRent = getSecondFloorRoomDef('kos-mahasiswa').dailyRent;
+    const expectedJogjaRent = Math.round(kosBaseRent * 1.25);
+    expect(getBranchSecondFloorRent(state, getActiveBranch(state))).toBe(expectedJogjaRent);
+    expect(getTotalSecondFloorRent(state)).toBe(expectedJogjaRent);
+
+    // Cannot maintain room already at 100%
+    expect(maintainSecondFloorRoom(state, 0).ok).toBe(false);
+
+    const closed = closeDayAndSummarize(state, () => 0.5);
+    expect(closed.dailySummary!.secondFloorRentIncome).toBe(expectedJogjaRent);
+    const afterCond = getActiveBranch(closed).secondFloor.rooms[0].condition;
+    expect(afterCond).toBeLessThanOrEqual(92);
+    expect(afterCond).toBeGreaterThanOrEqual(88);
+
+    // Rent scales down with degraded condition
+    expect(getTotalSecondFloorRent(closed)).toBeLessThan(expectedJogjaRent);
+
+    const cashBeforeMaintain = closed.cash;
+    const maintained = maintainSecondFloorRoom(closed, 0);
+    expect(maintained.ok).toBe(true);
+    expect(maintained.state.cash).toBe(cashBeforeMaintain - SECOND_FLOOR_MAINTAIN_COST);
+    expect(getActiveBranch(maintained.state).secondFloor.rooms[0].condition).toBe(100);
+  });
+
+  it('upgrades central kitchen 0->1->2->3 with starter stock bonus and charges daily upkeep', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+
+    expect(buyPantryBulkStock(state, 1).ok).toBe(false);
+
+    const lv1 = upgradeCentralKitchen(state);
+    expect(lv1.ok).toBe(true);
+    state = lv1.state;
+    expect(state.centralKitchen.level).toBe(1);
+    expect(state.centralKitchen.pantryStock).toBe(10); // +10 bonus on 0->1
+
+    state = upgradeCentralKitchen(state).state;
+    expect(state.centralKitchen.level).toBe(2);
+    expect(state.centralKitchen.pantryStock).toBe(10); // no extra bonus beyond 0->1
+
+    state = upgradeCentralKitchen(state).state;
+    expect(state.centralKitchen.level).toBe(3);
+    expect(upgradeCentralKitchen(state).ok).toBe(false);
+
+    const closed = closeDayAndSummarize(state, () => 0.5);
+    expect(closed.dailySummary!.rentExpense).toBe(
+      CITY_DISTRICTS.find((d) => d.id === 'kampus')!.dailyRent + CENTRAL_KITCHEN_LEVELS[3].dailyUpkeep,
+    );
+  });
+
+  it('applies mobil-box 20% pantry discount, respects capacity cap, and auto-distributes during tickCafeShift', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+    state = upgradeCentralKitchen(state).state; // level 1, capacity 50, stock 10
+
+    expect(getEffectivePantryPackCost(state)).toBe(CENTRAL_KITCHEN_PACK_COST);
+    state = purchaseCityAsset(state, 'mobil-box').state;
+    const discountedPack = Math.round(CENTRAL_KITCHEN_PACK_COST * 0.8);
+    expect(getEffectivePantryPackCost(state)).toBe(discountedPack);
+
+    const beforeCash = state.cash;
+    const bought = buyPantryBulkStock(state, 1);
+    expect(bought.ok).toBe(true);
+    state = bought.state;
+    expect(state.cash).toBe(beforeCash - discountedPack);
+    expect(state.centralKitchen.pantryStock).toBe(10 + CENTRAL_KITCHEN_PACK_UNITS);
+
+    // Clamp to capacity 50
+    const topped = buyPantryBulkStock(state, 2);
+    expect(topped.ok).toBe(true);
+    expect(topped.state.centralKitchen.pantryStock).toBe(50);
+    // Reject buying when full
+    expect(buyPantryBulkStock(topped.state, 1).ok).toBe(false);
+
+    // Toggle auto-distribute off -> low stock stays untouched
+    let lowStockState: CafeEmpireState = {
+      ...state,
+      branches: state.branches.map((b) => ({
+        ...b,
+        menuStock: { ...b.menuStock, 'kopi-tubruk': 1 },
+      })),
+    };
+    lowStockState = toggleCentralKitchenAuto(lowStockState).state;
+    expect(lowStockState.centralKitchen.autoDistribute).toBe(false);
+    const noAutoTick = tickCafeShift(lowStockState, 0.5, () => 0.9);
+    expect(getActiveBranch(noAutoTick).menuStock['kopi-tubruk']).toBe(1);
+    expect(noAutoTick.centralKitchen.pantryStock).toBe(30);
+
+    // Toggle back on -> refills by +4 consuming 1 pantry unit
+    lowStockState = toggleCentralKitchenAuto(lowStockState).state;
+    const autoTick = tickCafeShift(lowStockState, 0.5, () => 0.9);
+    expect(getActiveBranch(autoTick).menuStock['kopi-tubruk']).toBe(5);
+    expect(autoTick.centralKitchen.pantryStock).toBe(29);
+  });
+
+  it('applies MARKET_CONDITIONS multipliers to restock, pantry cost, guest earnings, and rolls on startNextDay', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+    state = purchaseCityAsset(state, 'mesin-roastery').state;
+    state = purchaseCityAsset(state, 'mobil-box').state;
+    state = upgradeCentralKitchen(state).state;
+
+    const kopiBase = getCafeMenuItemDef('kopi-tubruk')!.restockCost;
+    const beansSale: CafeEmpireState = { ...state, marketConditionId: 'beans_sale' };
+    expect(getEffectiveRestockCost(beansSale, 'kopi-tubruk')).toBe(
+      Math.round(kopiBase * 0.75 * 0.7),
+    );
+    expect(getEffectivePantryPackCost(beansSale)).toBe(
+      Math.round(CENTRAL_KITCHEN_PACK_COST * 0.8 * 0.7),
+    );
+
+    const surge: CafeEmpireState = { ...state, marketConditionId: 'noodle_surge' };
+    expect(getEffectiveRestockCost(surge, 'kopi-tubruk')).toBe(
+      Math.round(kopiBase * 0.75 * 1.25),
+    );
+
+    // Compare festival_rush (+25% revenue/tips) earnings vs normal
+    const normalState = createInitialEmpire();
+    const festState: CafeEmpireState = { ...normalState, marketConditionId: 'festival_rush' };
+    const nServed = serveGuest(
+      tickCafeShift(startBrewOrder(normalState, normalState.activeGuests[0].id).state, 3, () => 0.9),
+      normalState.activeGuests[0].id,
+    );
+    const fServed = serveGuest(
+      tickCafeShift(startBrewOrder(festState, festState.activeGuests[0].id).state, 3, () => 0.9),
+      festState.activeGuests[0].id,
+    );
+    expect(fServed.state.cash - festState.cash).toBeGreaterThan(nServed.state.cash - normalState.cash);
+
+    const closed = closeDayAndSummarize(festState, () => 0.5);
+    expect(closed.dailySummary!.marketConditionId).toBe('festival_rush');
+
+    // Deterministic roll on startNextDay
+    expect(startNextDay(closed, () => 0.1).marketConditionId).toBe('normal');
+    expect(startNextDay(closed, () => 0.4).marketConditionId).toBe('beans_sale');
+    expect(startNextDay(closed, () => 0.6).marketConditionId).toBe('noodle_surge');
+    expect(startNextDay(closed, () => 0.75).marketConditionId).toBe('bulk_promo');
+    expect(startNextDay(closed, () => 0.95).marketConditionId).toBe('festival_rush');
+  });
+
+  it('hires branch managers for 1.65x inactive passive boost and deducts daily wage', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+    state = upgradeBranchTier(state).state;
+    state = unlockCityBranch(state, 'alun-alun').state;
+    state = switchActiveBranch(state, 'alun-alun').state; // kampus is now inactive
+
+    const passiveWithoutManager = getTotalDailyPassiveIncome(state);
+    const beforeHireCash = state.cash;
+    const hired = hireBranchManager(state, 'kampus');
+    expect(hired.ok).toBe(true);
+    state = hired.state;
+    expect(state.cash).toBe(beforeHireCash - BRANCH_MANAGER_HIRE_COST);
+    expect(state.branches.find((b) => b.id === 'kampus')!.hasManager).toBe(true);
+    expect(hireBranchManager(state, 'kampus').ok).toBe(false);
+
+    const passiveWithManager = getTotalDailyPassiveIncome(state);
+    expect(passiveWithManager).toBe(
+      Math.round(passiveWithoutManager * BRANCH_MANAGER_PASSIVE_MULT),
+    );
+
+    const closed = closeDayAndSummarize(state, () => 0.5);
+    expect(closed.dailySummary!.branchPassiveIncome).toBe(passiveWithManager);
+    expect(closed.dailySummary!.wageExpense).toBe(BRANCH_MANAGER_DAILY_WAGE);
+  });
+
+  it('tracks new assets daily income and includes Engine 2.0 investments in computeNetWorth', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 25_000_000 };
+
+    const newAssetIds = [
+      'mobil-box',
+      'kontrakan-3pintu',
+      'ruko-sewa',
+      'villa-boardgame',
+    ] as const;
+    let newAssetIncomeSum = 0;
+    let newAssetCostSum = 0;
+    for (const id of newAssetIds) {
+      const def = CITY_ASSETS.find((a) => a.id === id)!;
+      newAssetIncomeSum += def.dailyIncome;
+      newAssetCostSum += def.cost;
+      const res = purchaseCityAsset(state, id);
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(getTotalDailyPassiveIncome(state)).toBe(newAssetIncomeSum);
+
+    state = upgradeBranchTier(state).state;
+    state = unlockCityBranch(state, 'alun-alun').state;
+    state = unlockCity(state, 'jogja').state;
+    state = upgradeCentralKitchen(state).state;
+    state = hireBranchManager(state, 'kampus').state;
+    state = unlockSecondFloor(state, 'kampus').state;
+    state = buildSecondFloorRoom(state, 0, 'vip-boardgame', 'kampus').state;
+
+    const expected =
+      state.cash +
+      getCafeCityDef('jogja').unlockCost +
+      CENTRAL_KITCHEN_LEVELS[1].upgradeCost +
+      getCafeTierDef(2).upgradeCost +
+      CITY_DISTRICTS.find((d) => d.id === 'alun-alun')!.unlockCost +
+      BRANCH_MANAGER_HIRE_COST +
+      SECOND_FLOOR_UNLOCK_COST +
+      getSecondFloorRoomDef('vip-boardgame').buildCost +
+      newAssetCostSum;
+
+    expect(computeNetWorth(state)).toBe(expected);
+  });
+
+  it('reduces second floor room condition down to the 35% floor across many nights', () => {
+    let state = createInitialEmpire();
+    state = { ...state, cash: 5_000_000 };
+    state = upgradeBranchTier(state).state;
+    state = unlockSecondFloor(state).state;
+    state = buildSecondFloorRoom(state, 0, 'gaming-booth').state;
+
+    for (let i = 0; i < 10; i += 1) {
+      const closed = closeDayAndSummarize(state, () => 1.0);
+      expect(getActiveBranch(closed).secondFloor.rooms[0].condition).toBeGreaterThanOrEqual(35);
+      state = startNextDay(closed, () => 0.1);
+    }
+    expect(getActiveBranch(state).secondFloor.rooms[0].condition).toBe(35);
   });
 });

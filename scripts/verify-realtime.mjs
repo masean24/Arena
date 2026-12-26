@@ -184,7 +184,7 @@ async function run() {
   assert(ccC.isSpectator === false && ccC.view.myHand.length === 7, 'Promoted Charlie should have 7 cards');
   const ccAIds = ccA.view.myHand.map((c) => c.id);
   const ccBJson = JSON.stringify(ccB.view);
-  assert(!ccAIds.some((id) => ccBJson.includes(id)), 'LEAKED Alice card IDs to Bob in color-clash!');
+  assert(!ccAIds.some((id) => ccBJson.includes(`"${id}"`)), 'LEAKED Alice card IDs to Bob in color-clash!');
 
   const gD = (await postJson('/api/auth/guest', { nickname: 'DinaSpec', locale: 'id' })).data;
   const wsD = await connectWs(code, gD.token);

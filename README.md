@@ -44,14 +44,16 @@
 
 ---
 
-## Game Flagship Utama: **Juragan Meja** (`/juragan-meja`)
+## Game Flagship Utama: **Juragan Meja v2.0** (`/juragan-meja`)
 
-Simulator **Board Game Café & Warkop Multi-Cabang** ala Papikos yang terintegrasi langsung dengan 18 game ArenaVerse:
-- **Diorama 2.5D Isometric SVG + 3D Three.js Toggle** (default 2.5D super ringan di HP, 1-klik pindah ke 3D!).
-- **4 Tier Kafe & Ekspansi 4 Distrik Kota**: *Teras Kampus → Alun-Alun Kota → Distrik Perkantoran → Tepi Pantai Wisata* (setiap cabang dimiliki menghasilkan *passive income* harian!).
-- **6 Aset & Investasi Kota**: *Motor Kurir Kopi*, *Genset Senyap Pro* (kebal mati lampu), *Mesin Roastery* (`-25%` restock), *Booth CFD*, *Ruko Gudang* (`-20%` buka rak game), dan *Saham Koperasi Kopi*.
-- **Koleksi Rak 18 Game, Menu Dapur & 3 Peran Karyawan** (*Barista*, *Pelayan*, *Jagoan Meja*) + **18 Drama Lokal kocak** + **Duel Live** langsung memakai engine meja ArenaVerse!
-- **Sosial & Saweria Zero-P2W**: Kunjungi kafe teman via kode `JM-XXXXX` (tinggalkan *Tip* & *Review* 1×/hari), Leaderboard Juragan Top 30, *Wall of Fame*, serta 4 kosmetik eksklusif (**Si Oyeng Kucing Oren**, **Mesin Espresso Emas**, **Gelar Juragan Supporter**, **Wall of Fame Kafe**).
+Simulator **Board Game Café & Warkop Multi-Kota** ala *Papikos* yang terintegrasi langsung dengan 18 game ArenaVerse:
+- **Peta Kota Isometrik 2.5D (`CityWorldMap25D`)**: tampilan utama interaktif lengkap dengan boulevard berliku, air mancur/Tugu Jogja/Candi Bentar Bali, lahan **`DIJUAL`**, gedung bertingkat + Lantai 2 menumpuk di atas kafe, Gudang Pusat, & skuter/mobil box kurir melintas otomatis!
+- **3 Kota × 4 Distrik (12 Lokasi)**: *Kota Nusantara* (awal), *Kota Pelajar Jogja* (`+25%` sewa kos Lantai 2), & *Kota Dewata Bali* (`+35%` omzet & tip).
+- **Lantai 2: Kos & Gaming Booth**: 4 slot kamar per cabang Tier ≥ 2 (*Kos Mahasiswa*, *Kos AC + WiFi*, *VIP Board Game Suite*, *Private Gaming Booth*) lengkap dengan penyewa, bar kondisi, perawatan, & sewa malam!
+- **Central Kitchen, Bursa Bahan & Manajer Cabang (Fase 2A)**: gudang pusat Lv.1–3 dengan *auto-supply*, fluktuasi harga bahan harian (*Panen Kopi `-30%`*, *Festival Kota `+25%` omzet*), & Manajer Cabang (`×1.65` laba pasif).
+- **10 Aset & Properti Kota**: *Motor Kurir*, *Genset Senyap*, *Mesin Roastery* (`-25%` restock), *Booth CFD*, *Mobil Box Logistik* (`-20%` pantry), *Ruko Gudang* (`-20%` rak game), *Kontrakan 3 Pintu*, *Saham Koperasi Kopi*, *Ruko Sewa*, & *Villa Board Game Retreat*.
+- **Interior 2.5D/3D, 18 Game, Drama & Duel Live**: 18 koleksi rak, 8 menu, 3 karyawan, 18 drama lokal, & duel live langsung pakai engine ArenaVerse!
+- **Sosial & Saweria Zero-P2W**: Kunjungi kafe teman via kode `JM-XXXXX` (*Tip* & *Review* 1×/hari), Leaderboard Top 30, *Wall of Fame*, Webhook Saweria HMAC-SHA256, & 4 kosmetik eksklusif (**Si Oyeng Kucing Oren**, **Mesin Espresso Emas**, **Gelar Juragan Supporter**, **Wall of Fame Kafe**).
 
 ---
 

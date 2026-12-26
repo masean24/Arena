@@ -342,7 +342,16 @@
     "sendTip": "Kirim Tip & Review",
     "saweriaButton": "Traktir Kopi via Saweria",
     "redeemPlaceholder": "Kode redeem Saweria...",
-    "redeemButton": "Klaim Hadiah"
+    "redeemButton": "Klaim Hadiah",
+    "cityMapView": "Peta Kota",
+    "interiorView": "Masuk Kafe",
+    "backToCityMap": "← Peta Kota",
+    "floor1Cafe": "Lantai 1: Kafe",
+    "floor2Kos": "Lantai 2: Kos & Booth",
+    "centralKitchen": "Central Kitchen & Gudang",
+    "marketTicker": "Bursa Bahan Hari Ini",
+    "branchManager": "Manajer Cabang",
+    "hireManager": "Rekrut Manajer"
   },
   "footer": {
     "note": "Platform multi-game modular — Cloudflare Workers + Durable Objects, Next.js & Supabase."

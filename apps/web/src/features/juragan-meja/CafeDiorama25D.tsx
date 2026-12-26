@@ -183,6 +183,96 @@ const DISTRICT_THEME: Record<
     labelId: 'Tepi Pantai',
     labelEn: 'Seaside Sunset',
   },
+  // ── Kota Pelajar (Jogja) ──
+  pogung: {
+    skyTop: '#131B24',
+    skyMid: '#233238',
+    skyBottom: '#4A301D',
+    horizonGlow: '#D98E4B',
+    windowTintTop: '#1B3138',
+    windowTintBottom: '#E2A45E',
+    ambientRim: '#D98E4B',
+    labelId: 'Kampung Pogung',
+    labelEn: 'Pogung Dorms',
+  },
+  malioboro: {
+    skyTop: '#1B110D',
+    skyMid: '#432215',
+    skyBottom: '#7A3B1C',
+    horizonGlow: '#E8A84E',
+    windowTintTop: '#331B11',
+    windowTintBottom: '#F0BE68',
+    ambientRim: '#E8A84E',
+    labelId: 'Lorong Malioboro',
+    labelEn: 'Malioboro Lane',
+  },
+  tugu: {
+    skyTop: '#14101C',
+    skyMid: '#31212A',
+    skyBottom: '#623822',
+    horizonGlow: '#F2CA74',
+    windowTintTop: '#241B29',
+    windowTintBottom: '#F2CA74',
+    ambientRim: '#E2B45A',
+    labelId: 'Simpang Tugu Jogja',
+    labelEn: 'Tugu Plaza',
+  },
+  kaliurang: {
+    skyTop: '#0D1C1B',
+    skyMid: '#183834',
+    skyBottom: '#2E4C37',
+    horizonGlow: '#45C496',
+    windowTintTop: '#163834',
+    windowTintBottom: '#74D1AE',
+    ambientRim: '#1EA876',
+    labelId: 'Bukit Kaliurang',
+    labelEn: 'Kaliurang Hills',
+  },
+  // ── Kota Dewata (Bali) ──
+  canggu: {
+    skyTop: '#191828',
+    skyMid: '#3E2F47',
+    skyBottom: '#BC6E4A',
+    horizonGlow: '#3CB8B0',
+    windowTintTop: '#243E4A',
+    windowTintBottom: '#EC9E62',
+    ambientRim: '#3CB8B0',
+    labelId: 'Batu Bolong Canggu',
+    labelEn: 'Canggu Hub',
+  },
+  ubud: {
+    skyTop: '#0F2218',
+    skyMid: '#1E442D',
+    skyBottom: '#4E6834',
+    horizonGlow: '#7CE08A',
+    windowTintTop: '#1D422B',
+    windowTintBottom: '#A8C868',
+    ambientRim: '#4CD17C',
+    labelId: 'Teras Sawah Ubud',
+    labelEn: 'Ubud Terraces',
+  },
+  kuta: {
+    skyTop: '#261224',
+    skyMid: '#8F343F',
+    skyBottom: '#E87F43',
+    horizonGlow: '#F7A95A',
+    windowTintTop: '#61273A',
+    windowTintBottom: '#F48F55',
+    ambientRim: '#E5534B',
+    labelId: 'Sunset Strip Kuta',
+    labelEn: 'Kuta Sunset',
+  },
+  sanur: {
+    skyTop: '#132234',
+    skyMid: '#244F68',
+    skyBottom: '#CC8B4B',
+    horizonGlow: '#E2B45A',
+    windowTintTop: '#1F4A62',
+    windowTintBottom: '#F5C77A',
+    ambientRim: '#E2B45A',
+    labelId: 'Boardwalk Sanur',
+    labelEn: 'Sanur Boardwalk',
+  },
 };
 
 const GAME_BOX_COLORS = [
@@ -213,22 +303,36 @@ function DistrictBackdrop({ districtId }: { districtId: CafeDistrictId }) {
       {/* Soft horizon radial halo behind café */}
       <ellipse cx="460" cy="240" rx="440" ry="190" fill={`url(#jm-glow-${districtId})`} opacity="0.5" />
 
-      {districtId === 'kampus' && (
+      {(districtId === 'kampus' || districtId === 'pogung') && (
         <g opacity="0.88">
           {/* Stars */}
           <circle cx="95" cy="52" r="1.4" fill="#F7EFE4" opacity="0.7" />
           <circle cx="170" cy="36" r="1.1" fill="#F7EFE4" opacity="0.55" />
           <circle cx="755" cy="48" r="1.5" fill="#F7EFE4" opacity="0.7" />
           <circle cx="835" cy="72" r="1.2" fill="#F7EFE4" opacity="0.6" />
-          {/* Campus arched silhouette left */}
-          <path d="M0 320 L0 210 L40 210 L65 182 L90 210 L130 210 L130 320 Z" fill="#102128" />
-          <rect x="48" y="218" width="10" height="16" rx="2" fill="#E2B45A" opacity="0.55" />
-          <rect x="70" y="218" width="10" height="16" rx="2" fill="#E2B45A" opacity="0.45" />
-          {/* Leafy campus trees */}
-          <circle cx="78" cy="296" r="36" fill="#12302B" />
-          <circle cx="108" cy="312" r="28" fill="#184038" />
-          <circle cx="840" cy="292" r="42" fill="#12302B" />
-          <circle cx="805" cy="316" r="30" fill="#184038" />
+          {/* Campus / Pogung dorm silhouettes */}
+          {districtId === 'pogung' ? (
+            <g>
+              <path d="M0 325 L0 228 L48 198 L98 228 L98 325 Z" fill="#231915" />
+              <rect x="18" y="238" width="14" height="16" rx="2" fill="#E2A45E" opacity="0.65" />
+              <rect x="44" y="238" width="14" height="16" rx="2" fill="#E2A45E" opacity="0.5" />
+              <rect x="70" y="238" width="14" height="16" rx="2" fill="#D98E4B" opacity="0.7" />
+              <path d="M792 332 L792 222 L855 190 L920 222 L920 332 Z" fill="#231915" />
+              <rect x="816" y="236" width="16" height="18" rx="2" fill="#F0BE68" opacity="0.65" />
+              <rect x="846" y="236" width="16" height="18" rx="2" fill="#D98E4B" opacity="0.55" />
+            </g>
+          ) : (
+            <g>
+              <path d="M0 320 L0 210 L40 210 L65 182 L90 210 L130 210 L130 320 Z" fill="#102128" />
+              <rect x="48" y="218" width="10" height="16" rx="2" fill="#E2B45A" opacity="0.55" />
+              <rect x="70" y="218" width="10" height="16" rx="2" fill="#E2B45A" opacity="0.45" />
+            </g>
+          )}
+          {/* Leafy trees */}
+          <circle cx="78" cy="296" r="36" fill={districtId === 'pogung' ? '#1B3526' : '#12302B'} />
+          <circle cx="108" cy="312" r="28" fill={districtId === 'pogung' ? '#244632' : '#184038'} />
+          <circle cx="840" cy="292" r="42" fill={districtId === 'pogung' ? '#1B3526' : '#12302B'} />
+          <circle cx="805" cy="316" r="30" fill={districtId === 'pogung' ? '#244632' : '#184038'} />
           <circle cx="888" cy="326" r="32" fill="#14362F" />
           {/* Warm streetlamps */}
           <g>
@@ -244,9 +348,9 @@ function DistrictBackdrop({ districtId }: { districtId: CafeDistrictId }) {
         </g>
       )}
 
-      {districtId === 'alun-alun' && (
+      {(districtId === 'alun-alun' || districtId === 'malioboro' || districtId === 'tugu') && (
         <g opacity="0.92">
-          {/* Festival string curves left & right */}
+          {/* Festival / heritage lantern strings */}
           <path d="M0 92 Q 120 156 260 112" fill="none" stroke="#4B3222" strokeWidth="2" />
           <path d="M660 108 Q 795 162 920 96" fill="none" stroke="#4B3222" strokeWidth="2" />
           {[
@@ -266,17 +370,55 @@ function DistrictBackdrop({ districtId }: { districtId: CafeDistrictId }) {
                 cy={ly + 6}
                 rx="6"
                 ry="7.5"
-                fill={idx % 2 === 0 ? '#E5534B' : '#E2B45A'}
+                fill={
+                  districtId === 'tugu'
+                    ? idx % 2 === 0
+                      ? '#F2CA74'
+                      : '#F7EFE4'
+                    : idx % 2 === 0
+                      ? '#E5534B'
+                      : '#E2B45A'
+                }
                 stroke="#2F1F16"
                 strokeWidth="1"
               />
             </g>
           ))}
-          {/* Town square pavilion silhouettes */}
-          <path d="M0 365 L0 265 L60 235 L120 265 L120 365 Z" fill="#2A170E" />
-          <path d="M800 365 L800 272 L860 242 L920 272 L920 365 Z" fill="#2A170E" />
-          <circle cx="60" cy="285" r="22" fill="url(#jm-lamp-halo)" opacity="0.5" />
-          <circle cx="860" cy="292" r="22" fill="url(#jm-lamp-halo)" opacity="0.5" />
+          {districtId === 'tugu' ? (
+            <g opacity="0.9">
+              {/* Iconic Tugu Jogja obelisk silhouette peeking on the left horizon */}
+              <polygon points="56,365 76,365 70,224 62,224" fill="#F2E4C8" opacity="0.88" />
+              <polygon points="62,224 70,224 66,184" fill="#E2B45A" />
+              <rect x="46" y="314" width="40" height="51" fill="#3B2A20" />
+              <rect x="52" y="294" width="28" height="20" fill="#4A3528" />
+              <circle cx="66" cy="212" r="28" fill="url(#jm-lamp-halo)" opacity="0.55" />
+              {/* Heritage shophouse silhouette right */}
+              <path d="M792 365 L792 268 L856 236 L920 268 L920 365 Z" fill="#2A170E" />
+              <circle cx="856" cy="292" r="22" fill="url(#jm-lamp-halo)" opacity="0.5" />
+            </g>
+          ) : districtId === 'malioboro' ? (
+            <g>
+              {/* Heritage terracotta colonnade silhouettes */}
+              <path d="M0 365 L0 232 L135 232 L135 365 Z" fill="#2E1810" />
+              <path d="M785 365 L785 240 L920 240 L920 365 Z" fill="#2E1810" />
+              {[22, 62, 102].map((bx) => (
+                <rect key={bx} x={bx} y="254" width="20" height="32" rx="10" fill="#E8A84E" opacity="0.32" />
+              ))}
+              {[806, 846, 886].map((bx) => (
+                <rect key={bx} x={bx} y="262" width="20" height="32" rx="10" fill="#E8A84E" opacity="0.32" />
+              ))}
+              <circle cx="68" cy="290" r="24" fill="url(#jm-lamp-halo)" opacity="0.45" />
+              <circle cx="852" cy="296" r="24" fill="url(#jm-lamp-halo)" opacity="0.45" />
+            </g>
+          ) : (
+            <g>
+              {/* Town square pavilion silhouettes */}
+              <path d="M0 365 L0 265 L60 235 L120 265 L120 365 Z" fill="#2A170E" />
+              <path d="M800 365 L800 272 L860 242 L920 272 L920 365 Z" fill="#2A170E" />
+              <circle cx="60" cy="285" r="22" fill="url(#jm-lamp-halo)" opacity="0.5" />
+              <circle cx="860" cy="292" r="22" fill="url(#jm-lamp-halo)" opacity="0.5" />
+            </g>
+          )}
         </g>
       )}
 
@@ -318,15 +460,75 @@ function DistrictBackdrop({ districtId }: { districtId: CafeDistrictId }) {
         </g>
       )}
 
-      {districtId === 'pantai' && (
+      {(districtId === 'kaliurang' || districtId === 'ubud') && (
+        <g opacity="0.9">
+          {/* Misty mountain / highland hills */}
+          <path
+            d="M0 365 L0 218 Q 130 140 280 228 Q 430 175 560 220 Q 720 135 920 210 L920 365 Z"
+            fill={districtId === 'ubud' ? '#173A26' : '#122E2A'}
+            opacity="0.88"
+          />
+          {districtId === 'ubud' ? (
+            <g opacity="0.72">
+              {/* Stepped emerald Ubud rice terraces */}
+              <path d="M0 295 Q 110 265 240 298 L240 365 L0 365 Z" fill="#235430" />
+              <path d="M0 320 Q 110 295 230 326 L230 365 L0 365 Z" fill="#316E39" />
+              <path d="M680 298 Q 800 262 920 292 L920 365 L680 365 Z" fill="#235430" />
+              <path d="M690 325 Q 810 292 920 322 L920 365 L690 365 Z" fill="#316E39" />
+              <path d="M0 295 Q 110 265 240 298" fill="none" stroke="#85E089" strokeWidth="1.2" opacity="0.5" />
+              <path d="M680 298 Q 800 262 920 292" fill="none" stroke="#85E089" strokeWidth="1.2" opacity="0.5" />
+            </g>
+          ) : (
+            <g opacity="0.85">
+              {/* Kaliurang pine silhouettes & cool mist */}
+              {[38, 86, 128, 804, 854, 892].map((tx, idx) => (
+                <polygon
+                  key={idx}
+                  points={`${tx},190 ${tx - 20},288 ${tx + 20},288`}
+                  fill={idx % 2 === 0 ? '#0F2A26' : '#163D36'}
+                />
+              ))}
+              <ellipse cx="140" cy="242" rx="140" ry="22" fill="#9AE8CE" opacity="0.08" />
+              <ellipse cx="780" cy="236" rx="150" ry="24" fill="#9AE8CE" opacity="0.08" />
+            </g>
+          )}
+          {/* Subtle fireflies / lanterns */}
+          <circle cx="96" cy="222" r="2.2" fill="#E8E496" opacity="0.7" />
+          <circle cx="148" cy="252" r="1.8" fill="#E8E496" opacity="0.55" />
+          <circle cx="826" cy="228" r="2.2" fill="#E8E496" opacity="0.7" />
+          <circle cx="776" cy="258" r="1.8" fill="#E8E496" opacity="0.55" />
+        </g>
+      )}
+
+      {(districtId === 'pantai' || districtId === 'canggu' || districtId === 'kuta' || districtId === 'sanur') && (
         <g>
-          {/* Sunset disk peeking behind café */}
-          <circle cx="725" cy="205" r="56" fill="url(#jm-sun-disk)" opacity="0.72" />
+          {/* Sunset/sunrise disk peeking behind café */}
+          <circle
+            cx={districtId === 'sanur' ? 200 : 725}
+            cy={districtId === 'sanur' ? 196 : 205}
+            r={districtId === 'kuta' ? 62 : 54}
+            fill="url(#jm-sun-disk)"
+            opacity={districtId === 'sanur' ? 0.65 : 0.74}
+          />
           {/* Ocean horizon bands */}
-          <rect x="0" y="295" width="920" height="225" fill="#231420" opacity="0.65" />
-          <line x1="0" y1="295" x2="920" y2="295" stroke="#F6B86C" strokeWidth="1.5" strokeOpacity="0.4" />
-          <line x1="650" y1="312" x2="860" y2="312" stroke="#F6B86C" strokeWidth="2" strokeOpacity="0.28" />
-          <line x1="690" y1="328" x2="890" y2="328" stroke="#E5534B" strokeWidth="1.5" strokeOpacity="0.25" />
+          <rect
+            x="0"
+            y="295"
+            width="920"
+            height="225"
+            fill={districtId === 'sanur' ? '#143448' : districtId === 'canggu' ? '#1B283A' : '#231420'}
+            opacity="0.68"
+          />
+          <line x1="0" y1="295" x2="920" y2="295" stroke="#F6B86C" strokeWidth="1.5" strokeOpacity="0.45" />
+          <line x1="650" y1="312" x2="860" y2="312" stroke={districtId === 'sanur' ? '#E2B45A' : '#F6B86C'} strokeWidth="2" strokeOpacity="0.32" />
+          <line x1="690" y1="328" x2="890" y2="328" stroke={districtId === 'canggu' ? '#3CB8B0' : '#E5534B'} strokeWidth="1.5" strokeOpacity="0.28" />
+          {/* Candi Bentar split gate motif on Sanur/Canggu horizon */}
+          {(districtId === 'canggu' || districtId === 'sanur') && (
+            <g fill="#261D22" opacity="0.72">
+              <polygon points="84,295 102,295 96,246 84,246" />
+              <polygon points="108,295 126,295 126,246 114,246" />
+            </g>
+          )}
           {/* Palm silhouettes */}
           <g fill="#1F1214" opacity="0.92">
             <path d="M52 380 Q 62 270 92 196" fill="none" stroke="#1F1214" strokeWidth="9" strokeLinecap="round" />
@@ -382,25 +584,31 @@ function WindowScenery({
           <circle cx={x + 12} cy={y + h * 0.62} r="1.3" fill="#E2B45A" />
         </g>
       )}
-      {districtId === 'pantai' && (
+      {(districtId === 'pantai' || districtId === 'canggu' || districtId === 'kuta' || districtId === 'sanur') && (
         <g opacity="0.85">
           <circle cx={x + w * 0.55} cy={y + h * 0.52} r={Math.min(w, h) * 0.2} fill="#F7C97E" />
-          <rect x={x} y={y + h * 0.68} width={w} height={h * 0.35} fill="#562834" opacity="0.75" />
+          <rect x={x} y={y + h * 0.68} width={w} height={h * 0.35} fill={districtId === 'sanur' ? '#174359' : '#562834'} opacity="0.78" />
           <line x1={x} y1={y + h * 0.68} x2={x + w} y2={y + h * 0.68} stroke="#F6B86C" strokeWidth="1.2" />
         </g>
       )}
-      {districtId === 'alun-alun' && (
-        <g opacity="0.8">
-          <circle cx={x + w * 0.32} cy={y + h * 0.38} r="4.5" fill="#E5534B" />
+      {(districtId === 'alun-alun' || districtId === 'malioboro' || districtId === 'tugu') && (
+        <g opacity="0.82">
+          <circle cx={x + w * 0.32} cy={y + h * 0.38} r="4.5" fill={districtId === 'tugu' ? '#F2CA74' : '#E5534B'} />
           <circle cx={x + w * 0.7} cy={y + h * 0.42} r="4.5" fill="#E2B45A" />
           <circle cx={x + w * 0.52} cy={y + h * 0.65} r="12" fill="#E2B45A" opacity="0.22" />
         </g>
       )}
-      {districtId === 'kampus' && (
+      {(districtId === 'kampus' || districtId === 'pogung') && (
         <g opacity="0.75">
           <circle cx={x + w * 0.25} cy={y + h * 0.85} r="16" fill="#0F2D27" />
           <circle cx={x + w * 0.78} cy={y + h * 0.82} r="14" fill="#133830" />
           <circle cx={x + w * 0.52} cy={y + h * 0.45} r="2" fill="#FCE6B6" />
+        </g>
+      )}
+      {(districtId === 'kaliurang' || districtId === 'ubud') && (
+        <g opacity="0.82">
+          <path d={`M ${x} ${y + h * 0.82} Q ${x + w * 0.4} ${y + h * 0.48} ${x + w} ${y + h * 0.78} L ${x + w} ${y + h} L ${x} ${y + h} Z`} fill={districtId === 'ubud' ? '#245932' : '#123832'} />
+          <circle cx={x + w * 0.66} cy={y + h * 0.42} r="2.2" fill="#E8E496" opacity="0.75" />
         </g>
       )}
       {/* Diagonal glass reflection sheen */}

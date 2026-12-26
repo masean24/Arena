@@ -342,7 +342,16 @@
     "sendTip": "Send Tip & Review",
     "saweriaButton": "Buy a Coffee on Saweria",
     "redeemPlaceholder": "Saweria redeem code...",
-    "redeemButton": "Claim Perks"
+    "redeemButton": "Claim Perks",
+    "cityMapView": "City Map",
+    "interiorView": "Enter Café",
+    "backToCityMap": "← City Map",
+    "floor1Cafe": "Floor 1: Café",
+    "floor2Kos": "Floor 2: Dorm & Booths",
+    "centralKitchen": "Central Kitchen & Hub",
+    "marketTicker": "Today's Supply Market",
+    "branchManager": "Branch Manager",
+    "hireManager": "Hire Manager"
   },
   "footer": {
     "note": "Modular multi-game platform — Cloudflare Workers + Durable Objects, Next.js & Supabase."

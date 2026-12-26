@@ -2,14 +2,62 @@ import type { SupportedLocale } from './brand';
 
 export type LocalizedText = Record<SupportedLocale, string>;
 
-export type CafeDistrictId = 'kampus' | 'alun-alun' | 'scbd' | 'pantai';
+export type CafeCityId = 'nusantara' | 'jogja' | 'bali';
+
+export type CafeDistrictId =
+  | 'kampus'
+  | 'alun-alun'
+  | 'scbd'
+  | 'pantai'
+  | 'pogung'
+  | 'malioboro'
+  | 'tugu'
+  | 'kaliurang'
+  | 'canggu'
+  | 'ubud'
+  | 'kuta'
+  | 'sanur';
+
+export const ALL_CAFE_DISTRICT_IDS: readonly CafeDistrictId[] = [
+  'kampus',
+  'alun-alun',
+  'scbd',
+  'pantai',
+  'pogung',
+  'malioboro',
+  'tugu',
+  'kaliurang',
+  'canggu',
+  'ubud',
+  'kuta',
+  'sanur',
+] as const;
+
 export type CafeAssetId =
   | 'motor-kurir'
   | 'genset-senyap'
   | 'mesin-roastery'
   | 'booth-cfd'
   | 'ruko-gudang'
-  | 'saham-kopi';
+  | 'saham-kopi'
+  | 'mobil-box'
+  | 'kontrakan-3pintu'
+  | 'ruko-sewa'
+  | 'villa-boardgame';
+
+export type SecondFloorRoomType =
+  | 'kos-mahasiswa'
+  | 'kos-ac'
+  | 'vip-boardgame'
+  | 'gaming-booth';
+
+export type MarketConditionId =
+  | 'normal'
+  | 'beans_sale'
+  | 'noodle_surge'
+  | 'bulk_promo'
+  | 'festival_rush';
+
 export type CafeStaffRole = 'barista' | 'pelayan' | 'jagoan';
 export type SupporterCosmeticId =
   | 'kucing-oren'
@@ -18,6 +66,27 @@ export type SupporterCosmeticId =
   | 'wall-of-fame';
 export type CafeMenuCategory = 'drink' | 'food';
 export type CafePhase = 'open' | 'night';
+
+export interface CafeCityDef {
+  id: CafeCityId;
+  name: LocalizedText;
+  subtitle: LocalizedText;
+  unlockCost: number;
+  requiredBranches: number;
+  starterDistrictId: CafeDistrictId;
+  kosRentMultiplier: number;
+  cafeRevenueMultiplier: number;
+  bonusTag: LocalizedText;
+  emoji: string;
+  theme: {
+    skyTop: string;
+    skyBottom: string;
+    ground: string;
+    road: string;
+    accent: string;
+    water: string;
+  };
+}
 
 export interface CafeTierDef {
   tier: 1 | 2 | 3 | 4;
@@ -33,6 +102,8 @@ export interface CafeTierDef {
 
 export interface CafeDistrictDef {
   id: CafeDistrictId;
+  cityId: CafeCityId;
+  lotSlot: 0 | 1 | 2 | 3;
   name: LocalizedText;
   tagline: LocalizedText;
   unlockCost: number;
@@ -55,6 +126,55 @@ export interface CityAssetDef {
   dailyRatingBonus: number;
   perkTag: LocalizedText;
   emoji: string;
+}
+
+export interface SecondFloorRoomDef {
+  type: SecondFloorRoomType;
+  name: LocalizedText;
+  description: LocalizedText;
+  buildCost: number;
+  dailyRent: number;
+  ratingBonus: number;
+  snackSynergy: number;
+  emoji: string;
+}
+
+export interface SecondFloorRoomState {
+  slot: 0 | 1 | 2 | 3;
+  type: SecondFloorRoomType;
+  tenantName: string;
+  tenantRole: string;
+  condition: number; // 0..100
+  rentPerDay: number;
+}
+
+export interface BranchSecondFloorState {
+  unlocked: boolean;
+  rooms: SecondFloorRoomState[];
+}
+
+export interface CentralKitchenLevelDef {
+  level: 0 | 1 | 2 | 3;
+  name: LocalizedText;
+  upgradeCost: number;
+  capacity: number;
+  dailyUpkeep: number;
+}
+
+export interface CentralKitchenState {
+  level: 0 | 1 | 2 | 3;
+  pantryStock: number;
+  autoDistribute: boolean;
+}
+
+export interface MarketConditionDef {
+  id: MarketConditionId;
+  name: LocalizedText;
+  description: LocalizedText;
+  restockMultiplier: number;
+  revenueMultiplier: number;
+  emoji: string;
+  tone: 'emerald' | 'amber' | 'coral' | 'brass';
 }
 
 export interface CafeGameShelfDef {
@@ -158,6 +278,8 @@ export interface CafeBranchState {
   dayOrdersServed: number;
   dayLostGuests: number;
   unlockedAtDay: number;
+  hasManager: boolean;
+  secondFloor: BranchSecondFloorState;
 }
 
 export interface OwnedAssetState {
@@ -233,6 +355,7 @@ export interface DailySummary {
   activeBranchName: LocalizedText;
   activeRevenue: number;
   branchPassiveIncome: number;
+  secondFloorRentIncome: number;
   assetPassiveIncome: number;
   duelBonus: number;
   rentExpense: number;
@@ -241,6 +364,7 @@ export interface DailySummary {
   ordersServed: number;
   lostGuests: number;
   ratingDelta: number;
+  marketConditionId: MarketConditionId;
   newReviews: CafeReview[];
 }
 
@@ -267,9 +391,13 @@ export interface CafeEmpireState {
   duelsPlayed: number;
   dayDuelBonus: number;
   dayRatingDeltaAccum: number;
+  activeCityId: CafeCityId;
+  unlockedCityIds: CafeCityId[];
   activeBranchId: CafeDistrictId;
   branches: CafeBranchState[];
   assets: OwnedAssetState[];
+  centralKitchen: CentralKitchenState;
+  marketConditionId: MarketConditionId;
   unlockedGameIds: string[];
   unlockedMenuIds: string[];
   supporter: SupporterEntitlement;
@@ -358,9 +486,75 @@ export const CAFE_TIERS: readonly CafeTierDef[] = [
   },
 ] as const;
 
+export const CITY_REGIONS: readonly CafeCityDef[] = [
+  {
+    id: 'nusantara',
+    name: { id: 'Kota Nusantara', en: 'Nusantara City' },
+    subtitle: { id: 'Kota awal hangat dengan kampus, alun-alun & distrik bisnis', en: 'Warm starter city with campus, town square & business hub' },
+    unlockCost: 0,
+    requiredBranches: 0,
+    starterDistrictId: 'kampus',
+    kosRentMultiplier: 1.0,
+    cafeRevenueMultiplier: 1.0,
+    bonusTag: { id: 'Kota Awal', en: 'Starter City' },
+    emoji: '🏙️',
+    theme: {
+      skyTop: '#161114',
+      skyBottom: '#2A1D18',
+      ground: '#2E3A2D',
+      road: '#3B3431',
+      accent: '#E2B45A',
+      water: '#1F4B52',
+    },
+  },
+  {
+    id: 'jogja',
+    name: { id: 'Kota Pelajar (Jogja)', en: 'Student City (Jogja)' },
+    subtitle: { id: 'Surga kos mahasiswa & angkringan klasik (+25% sewa Lantai 2)', en: 'Student dorm haven & heritage cafés (+25% 2nd floor rent)' },
+    unlockCost: 1450000,
+    requiredBranches: 2,
+    starterDistrictId: 'pogung',
+    kosRentMultiplier: 1.25,
+    cafeRevenueMultiplier: 1.15,
+    bonusTag: { id: 'Sewa Kos +25%', en: 'Dorm Rent +25%' },
+    emoji: '🏛️',
+    theme: {
+      skyTop: '#1A1312',
+      skyBottom: '#352219',
+      ground: '#36442C',
+      road: '#463A32',
+      accent: '#D98E4B',
+      water: '#244A47',
+    },
+  },
+  {
+    id: 'bali',
+    name: { id: 'Kota Dewata (Bali)', en: 'Island City (Bali)' },
+    subtitle: { id: 'Kafe pantai & wisatawan global (+35% omzet & tip kafe)', en: 'Coastal cafés & global travelers (+35% café revenue & tips)' },
+    unlockCost: 3400000,
+    requiredBranches: 4,
+    starterDistrictId: 'canggu',
+    kosRentMultiplier: 1.2,
+    cafeRevenueMultiplier: 1.35,
+    bonusTag: { id: 'Omzet Kafe +35%', en: 'Café Rev +35%' },
+    emoji: '🌴',
+    theme: {
+      skyTop: '#1C1524',
+      skyBottom: '#4A2B26',
+      ground: '#314D34',
+      road: '#4B4036',
+      accent: '#3CB8B0',
+      water: '#1E5F74',
+    },
+  },
+] as const;
+
 export const CITY_DISTRICTS: readonly CafeDistrictDef[] = [
+  // ── Kota Nusantara ──
   {
     id: 'kampus',
+    cityId: 'nusantara',
+    lotSlot: 0,
     name: { id: 'Teras Kampus', en: 'Campus Terrace' },
     tagline: { id: 'Ramai mahasiswa, anak skripsi & jagoan gaple malam', en: 'Bustling students, late-night thesis squads & gaple pros' },
     unlockCost: 0,
@@ -375,6 +569,8 @@ export const CITY_DISTRICTS: readonly CafeDistrictDef[] = [
   },
   {
     id: 'alun-alun',
+    cityId: 'nusantara',
+    lotSlot: 1,
     name: { id: 'Alun-Alun Kota', en: 'City Town Square' },
     tagline: { id: 'Tongkrongan keluarga, pensiunan catur & karambol', en: 'Family hangout, chess masters & carrom fans' },
     unlockCost: 420000,
@@ -389,6 +585,8 @@ export const CITY_DISTRICTS: readonly CafeDistrictDef[] = [
   },
   {
     id: 'scbd',
+    cityId: 'nusantara',
+    lotSlot: 2,
     name: { id: 'Distrik Perkantoran', en: 'Business District' },
     tagline: { id: 'Pekerja lepas & eksekutif penyuka espresso dan strategi', en: 'Executives & remote workers craving espresso and strategy' },
     unlockCost: 1150000,
@@ -403,6 +601,8 @@ export const CITY_DISTRICTS: readonly CafeDistrictDef[] = [
   },
   {
     id: 'pantai',
+    cityId: 'nusantara',
+    lotSlot: 3,
     name: { id: 'Tepi Pantai Wisata', en: 'Sunset Beachfront' },
     tagline: { id: 'Wisatawan & turnamen malam minggu beromzet tertinggi', en: 'Tourists & weekend tournaments with peak revenue' },
     unlockCost: 2400000,
@@ -414,6 +614,136 @@ export const CITY_DISTRICTS: readonly CafeDistrictDef[] = [
     crowdTag: { id: 'Wisatawan', en: 'Tourists' },
     mapPos: { x: 80, y: 70 },
     backdropAccent: '#E5534B',
+  },
+  // ── Kota Pelajar (Jogja) ──
+  {
+    id: 'pogung',
+    cityId: 'jogja',
+    lotSlot: 0,
+    name: { id: 'Kampung Kos Pogung', en: 'Pogung Dorm Alley' },
+    tagline: { id: 'Ratusan kos mahasiswa haus kopi & turnamen gaple', en: 'Hundreds of dorms hungry for coffee & gaple nights' },
+    unlockCost: 0,
+    requiredBranchesOrTier: 1,
+    dailyRent: 45000,
+    revenueMultiplier: 1.35,
+    tipMultiplier: 1.25,
+    passiveBaseProfit: 95000,
+    crowdTag: { id: 'Anak Kos', en: 'Dorm Students' },
+    mapPos: { x: 24, y: 58 },
+    backdropAccent: '#D98E4B',
+  },
+  {
+    id: 'malioboro',
+    cityId: 'jogja',
+    lotSlot: 1,
+    name: { id: 'Lorong Malioboro', en: 'Malioboro Lane' },
+    tagline: { id: 'Kawasan wisata malam penuh pejalan kaki & kuliner', en: 'Vibrant night walk crowded with travelers & snacks' },
+    unlockCost: 850000,
+    requiredBranchesOrTier: 2,
+    dailyRent: 88000,
+    revenueMultiplier: 1.65,
+    tipMultiplier: 1.55,
+    passiveBaseProfit: 175000,
+    crowdTag: { id: 'Wisatawan Malam', en: 'Night Visitors' },
+    mapPos: { x: 52, y: 40 },
+    backdropAccent: '#E2B45A',
+  },
+  {
+    id: 'tugu',
+    cityId: 'jogja',
+    lotSlot: 2,
+    name: { id: 'Simpang Tugu Jogja', en: 'Tugu Landmark Plaza' },
+    tagline: { id: 'Ikon kota yang tak pernah tidur — ramai sampai subuh', en: 'Iconic crossroads bustling until dawn' },
+    unlockCost: 1650000,
+    requiredBranchesOrTier: 3,
+    dailyRent: 135000,
+    revenueMultiplier: 2.05,
+    tipMultiplier: 1.75,
+    passiveBaseProfit: 265000,
+    crowdTag: { id: 'Komunitas Kota', en: 'City Clubs' },
+    mapPos: { x: 70, y: 30 },
+    backdropAccent: '#E5534B',
+  },
+  {
+    id: 'kaliurang',
+    cityId: 'jogja',
+    lotSlot: 3,
+    name: { id: 'Bukit Kaliurang', en: 'Kaliurang Highlands' },
+    tagline: { id: 'Kafe sejuk berkabut cocok untuk board game marathon', en: 'Misty cool retreat ideal for board game marathons' },
+    unlockCost: 2650000,
+    requiredBranchesOrTier: 3,
+    dailyRent: 165000,
+    revenueMultiplier: 2.35,
+    tipMultiplier: 1.9,
+    passiveBaseProfit: 345000,
+    crowdTag: { id: 'Staycation', en: 'Retreat Guests' },
+    mapPos: { x: 78, y: 66 },
+    backdropAccent: '#1EA876',
+  },
+  // ── Kota Dewata (Bali) ──
+  {
+    id: 'canggu',
+    cityId: 'bali',
+    lotSlot: 0,
+    name: { id: 'Batu Bolong Canggu', en: 'Canggu Digital Hub' },
+    tagline: { id: 'Nomad digital, kopi specialty & board game sore', en: 'Digital nomads, specialty coffee & sunset board games' },
+    unlockCost: 0,
+    requiredBranchesOrTier: 1,
+    dailyRent: 120000,
+    revenueMultiplier: 2.15,
+    tipMultiplier: 1.85,
+    passiveBaseProfit: 290000,
+    crowdTag: { id: 'Digital Nomad', en: 'Digital Nomads' },
+    mapPos: { x: 24, y: 58 },
+    backdropAccent: '#3CB8B0',
+  },
+  {
+    id: 'ubud',
+    cityId: 'bali',
+    lotSlot: 1,
+    name: { id: 'Teras Sawah Ubud', en: 'Ubud Rice Terrace' },
+    tagline: { id: 'Kafe kayu tenang di tengah sawah hijau berundak', en: 'Serene timber café overlooking emerald rice terraces' },
+    unlockCost: 1950000,
+    requiredBranchesOrTier: 2,
+    dailyRent: 165000,
+    revenueMultiplier: 2.55,
+    tipMultiplier: 2.1,
+    passiveBaseProfit: 410000,
+    crowdTag: { id: 'Art & Retreat', en: 'Art & Retreat' },
+    mapPos: { x: 52, y: 36 },
+    backdropAccent: '#1EA876',
+  },
+  {
+    id: 'kuta',
+    cityId: 'bali',
+    lotSlot: 2,
+    name: { id: 'Sunset Strip Kuta', en: 'Kuta Sunset Strip' },
+    tagline: { id: 'Keramaian pantai penuh turis & pesta Werewolf malam', en: 'Bustling beach strip packed with late-night party squads' },
+    unlockCost: 2950000,
+    requiredBranchesOrTier: 3,
+    dailyRent: 220000,
+    revenueMultiplier: 2.9,
+    tipMultiplier: 2.25,
+    passiveBaseProfit: 520000,
+    crowdTag: { id: 'Pesta Turis', en: 'Beach Crowd' },
+    mapPos: { x: 72, y: 66 },
+    backdropAccent: '#E5534B',
+  },
+  {
+    id: 'sanur',
+    cityId: 'bali',
+    lotSlot: 3,
+    name: { id: 'Boardwalk Sanur', en: 'Sanur Boardwalk' },
+    tagline: { id: 'Flagship tepi laut dengan turnamen internasional', en: 'Oceanfront flagship hosting international tournaments' },
+    unlockCost: 4200000,
+    requiredBranchesOrTier: 3,
+    dailyRent: 275000,
+    revenueMultiplier: 3.3,
+    tipMultiplier: 2.5,
+    passiveBaseProfit: 680000,
+    crowdTag: { id: 'VIP Global', en: 'Global VIP' },
+    mapPos: { x: 80, y: 32 },
+    backdropAccent: '#E2B45A',
   },
 ] as const;
 
@@ -459,6 +789,16 @@ export const CITY_ASSETS: readonly CityAssetDef[] = [
     emoji: '🎪',
   },
   {
+    id: 'mobil-box',
+    name: { id: 'Mobil Box Logistik', en: 'Logistics Supply Van' },
+    description: { id: 'Kirim bahan dari Central Kitchen ke seluruh kota (-20% kulak pantry).', en: 'Supplies Central Kitchen stock city-wide (-20% pantry bulk cost).' },
+    cost: 780000,
+    dailyIncome: 65000,
+    dailyRatingBonus: 0.01,
+    perkTag: { id: 'Pantry -20%', en: 'Pantry -20%' },
+    emoji: '🚚',
+  },
+  {
     id: 'ruko-gudang',
     name: { id: 'Ruko Gudang Board Game', en: 'Board Game Warehouse' },
     description: { id: 'Diskon 20% beli koleksi rak 18 game + sewa box.', en: '20% off shelf game unlocks + party box rentals.' },
@@ -469,6 +809,16 @@ export const CITY_ASSETS: readonly CityAssetDef[] = [
     emoji: '🏬',
   },
   {
+    id: 'kontrakan-3pintu',
+    name: { id: 'Kontrakan 3 Pintu', en: '3-Door Townhouse' },
+    description: { id: 'Properti sewa lokal dekat kampus yang cair tiap malam.', en: 'Local rental rowhouse generating steady nightly rent.' },
+    cost: 1650000,
+    dailyIncome: 155000,
+    dailyRatingBonus: 0,
+    perkTag: { id: 'Properti Sewa', en: 'Rental Property' },
+    emoji: '🏘️',
+  },
+  {
     id: 'saham-kopi',
     name: { id: 'Saham Koperasi Kopi', en: 'Coffee Co-op Shares' },
     description: { id: 'Dividen harian mantap dari rantai pasok biji kopi.', en: 'Strong daily dividend from regional coffee supply.' },
@@ -477,6 +827,153 @@ export const CITY_ASSETS: readonly CityAssetDef[] = [
     dailyRatingBonus: 0,
     perkTag: { id: 'Dividen Tinggi', en: 'High Dividend' },
     emoji: '📈',
+  },
+  {
+    id: 'ruko-sewa',
+    name: { id: 'Ruko Sewa Tetangga', en: 'Commercial Shophouse' },
+    description: { id: 'Disewakan ke toko roti & laundry samping cabang utama.', en: 'Leased to bakery & laundry tenants beside your main shop.' },
+    cost: 3100000,
+    dailyIncome: 285000,
+    dailyRatingBonus: 0.03,
+    perkTag: { id: 'Sewa Komersial', en: 'Commercial Lease' },
+    emoji: '🏢',
+  },
+  {
+    id: 'villa-boardgame',
+    name: { id: 'Villa Board Game Retreat', en: 'Board Game Retreat Villa' },
+    description: { id: 'Villa liburan komunitas board game dengan sewa premium.', en: 'Premium retreat villa booked by board game clubs.' },
+    cost: 5400000,
+    dailyIncome: 520000,
+    dailyRatingBonus: 0.05,
+    perkTag: { id: 'Aset Sultan', en: 'Flagship Asset' },
+    emoji: '🏡',
+  },
+] as const;
+
+export const SECOND_FLOOR_UNLOCK_COST = 260000;
+export const SECOND_FLOOR_MAINTAIN_COST = 8000;
+
+export const SECOND_FLOOR_ROOM_DEFS: readonly SecondFloorRoomDef[] = [
+  {
+    type: 'kos-mahasiswa',
+    name: { id: 'Kos Mahasiswa', en: 'Student Dorm Room' },
+    description: { id: 'Kamar kasur + meja belajar nyaman, sewa harian stabil.', en: 'Cozy bed & study desk with steady nightly rent.' },
+    buildCost: 110000,
+    dailyRent: 34000,
+    ratingBonus: 0.01,
+    snackSynergy: 6000,
+    emoji: '🛏️',
+  },
+  {
+    type: 'kos-ac',
+    name: { id: 'Kos AC + WiFi', en: 'AC + Fiber Dorm' },
+    description: { id: 'Kamar dingin favorit pekerja remote & anak magang.', en: 'Air-conditioned room loved by remote workers.' },
+    buildCost: 230000,
+    dailyRent: 68000,
+    ratingBonus: 0.02,
+    snackSynergy: 12000,
+    emoji: '❄️',
+  },
+  {
+    type: 'vip-boardgame',
+    name: { id: 'VIP Board Game Suite', en: 'VIP Board Game Suite' },
+    description: { id: 'Ruang privat meja kayu besar untuk skuad Werewolf/Catan.', en: 'Private timber room for squad board game nights.' },
+    buildCost: 390000,
+    dailyRent: 112000,
+    ratingBonus: 0.04,
+    snackSynergy: 24000,
+    emoji: '👑',
+  },
+  {
+    type: 'gaming-booth',
+    name: { id: 'Private Gaming Booth', en: 'Private Gaming Booth' },
+    description: { id: 'Bilik akustik RGB hangat favorit streamer & mabar tim.', en: 'Acoustic warm-lit booth for streamers & squad matches.' },
+    buildCost: 540000,
+    dailyRent: 158000,
+    ratingBonus: 0.05,
+    snackSynergy: 32000,
+    emoji: '🎮',
+  },
+] as const;
+
+export const TENANT_NAMES: readonly { name: string; role: string }[] = [
+  { name: 'Mas Galih', role: 'Anak IT' },
+  { name: 'Mbak Nadia', role: 'Desainer DKV' },
+  { name: 'Bang Rio', role: 'Streamer' },
+  { name: 'Kak Dika', role: 'Akuntansi' },
+  { name: 'Teh Rara', role: 'Arsitek' },
+  { name: 'Mas Bagas', role: 'Editor Video' },
+  { name: 'Mbak Sinta', role: 'Mahasiswa S2' },
+  { name: 'Bang Arif', role: 'Barista Freelance' },
+  { name: 'Kak Vira', role: 'Copywriter' },
+  { name: 'Mas Yoga', role: 'Game Dev' },
+  { name: 'Teh Lala', role: 'Content Creator' },
+  { name: 'Bang Fikri', role: 'Sound Engineer' },
+  { name: 'Mbak Dewi', role: 'Apoteker' },
+  { name: 'Mas Kevin', role: 'Trader Santai' },
+  { name: 'Kak Aurel', role: 'Ilustrator' },
+  { name: 'Bang Danu', role: 'Fotografer' },
+] as const;
+
+export const CENTRAL_KITCHEN_PACK_UNITS = 20;
+export const CENTRAL_KITCHEN_PACK_COST = 42000;
+
+export const CENTRAL_KITCHEN_LEVELS: readonly CentralKitchenLevelDef[] = [
+  { level: 0, name: { id: 'Belum Dibangun', en: 'Not Built' }, upgradeCost: 0, capacity: 0, dailyUpkeep: 0 },
+  { level: 1, name: { id: 'Gudang Dapur Kecil', en: 'Small Pantry Hub' }, upgradeCost: 220000, capacity: 50, dailyUpkeep: 14000 },
+  { level: 2, name: { id: 'Central Kitchen Kota', en: 'City Central Kitchen' }, upgradeCost: 480000, capacity: 120, dailyUpkeep: 28000 },
+  { level: 3, name: { id: 'Hub Logistik Regional', en: 'Regional Logistics Hub' }, upgradeCost: 980000, capacity: 250, dailyUpkeep: 52000 },
+] as const;
+
+export const BRANCH_MANAGER_HIRE_COST = 190000;
+export const BRANCH_MANAGER_DAILY_WAGE = 35000;
+export const BRANCH_MANAGER_PASSIVE_MULT = 1.65;
+
+export const MARKET_CONDITIONS: readonly MarketConditionDef[] = [
+  {
+    id: 'normal',
+    name: { id: 'Pasar Stabil', en: 'Steady Market' },
+    description: { id: 'Harga bahan & keramaian kota berjalan normal hari ini.', en: 'Supply prices and city traffic are balanced today.' },
+    restockMultiplier: 1.0,
+    revenueMultiplier: 1.0,
+    emoji: '⚖️',
+    tone: 'brass',
+  },
+  {
+    id: 'beans_sale',
+    name: { id: 'Panen Raya Kopi', en: 'Coffee Harvest Sale' },
+    description: { id: 'Restock & kulakan pantry diskon 30% hari ini!', en: 'Menu restock & pantry packs are 30% off today!' },
+    restockMultiplier: 0.7,
+    revenueMultiplier: 1.05,
+    emoji: '📉',
+    tone: 'emerald',
+  },
+  {
+    id: 'noodle_surge',
+    name: { id: 'Ongkos Bahan Naik', en: 'Supply Price Surge' },
+    description: { id: 'Harga bahan naik 25% — pakai stok Central Kitchen!', en: 'Supply prices up 25% — rely on Central Kitchen stock!' },
+    restockMultiplier: 1.25,
+    revenueMultiplier: 1.1,
+    emoji: '📈',
+    tone: 'coral',
+  },
+  {
+    id: 'bulk_promo',
+    name: { id: 'Promo Grosir Pasar', en: 'Wholesale Promo' },
+    description: { id: 'Bursa bahan grosir turun 20%, cocok nyetok penuh.', en: 'Wholesale market drops 20% — great day to stock up.' },
+    restockMultiplier: 0.8,
+    revenueMultiplier: 1.0,
+    emoji: '🏷️',
+    tone: 'emerald',
+  },
+  {
+    id: 'festival_rush',
+    name: { id: 'Festival Board Game Kota', en: 'City Board Game Fest' },
+    description: { id: 'Kota super ramai! Omzet & tip kafe +25% seharian!', en: 'Packed city! Café revenue & tips +25% all day!' },
+    restockMultiplier: 1.05,
+    revenueMultiplier: 1.25,
+    emoji: '🎉',
+    tone: 'amber',
   },
 ] as const;
 
@@ -866,8 +1363,28 @@ export function getCafeTierDef(tier: number): CafeTierDef {
   return CAFE_TIERS.find((t) => t.tier === tier) ?? CAFE_TIERS[0];
 }
 
+export function getCafeCityDef(id: CafeCityId): CafeCityDef {
+  return CITY_REGIONS.find((c) => c.id === id) ?? CITY_REGIONS[0];
+}
+
+export function getDistrictsForCity(cityId: CafeCityId): CafeDistrictDef[] {
+  return CITY_DISTRICTS.filter((d) => d.cityId === cityId);
+}
+
 export function getCafeDistrictDef(id: CafeDistrictId): CafeDistrictDef {
   return CITY_DISTRICTS.find((d) => d.id === id) ?? CITY_DISTRICTS[0];
+}
+
+export function getSecondFloorRoomDef(type: SecondFloorRoomType): SecondFloorRoomDef {
+  return SECOND_FLOOR_ROOM_DEFS.find((r) => r.type === type) ?? SECOND_FLOOR_ROOM_DEFS[0];
+}
+
+export function getCentralKitchenLevelDef(level: number): CentralKitchenLevelDef {
+  return CENTRAL_KITCHEN_LEVELS.find((l) => l.level === level) ?? CENTRAL_KITCHEN_LEVELS[0];
+}
+
+export function getMarketConditionDef(id: MarketConditionId): MarketConditionDef {
+  return MARKET_CONDITIONS.find((m) => m.id === id) ?? MARKET_CONDITIONS[0];
 }
 
 export function getCityAssetDef(id: CafeAssetId): CityAssetDef | undefined {

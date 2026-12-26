@@ -42,6 +42,56 @@ const DISTRICT_COLORS: Record<
     fog: '#3B1E26',
     keyTint: '#FFD6A8',
   },
+  // ── Kota Pelajar (Jogja) ──
+  pogung: {
+    bg: '#182429',
+    windowGlow: '#D98E4B',
+    fog: '#182429',
+    keyTint: '#FFE3BF',
+  },
+  malioboro: {
+    bg: '#2A1710',
+    windowGlow: '#E8A84E',
+    fog: '#2A1710',
+    keyTint: '#FFDCA6',
+  },
+  tugu: {
+    bg: '#1F1824',
+    windowGlow: '#F2CA74',
+    fog: '#1F1824',
+    keyTint: '#FFF0C6',
+  },
+  kaliurang: {
+    bg: '#122824',
+    windowGlow: '#45C496',
+    fog: '#122824',
+    keyTint: '#E2FFF4',
+  },
+  // ── Kota Dewata (Bali) ──
+  canggu: {
+    bg: '#242033',
+    windowGlow: '#3CB8B0',
+    fog: '#242033',
+    keyTint: '#FFE0BD',
+  },
+  ubud: {
+    bg: '#162F1E',
+    windowGlow: '#7CE08A',
+    fog: '#162F1E',
+    keyTint: '#F4FFD8',
+  },
+  kuta: {
+    bg: '#3A1A26',
+    windowGlow: '#F7A95A',
+    fog: '#3A1A26',
+    keyTint: '#FFD4A3',
+  },
+  sanur: {
+    bg: '#172E42',
+    windowGlow: '#E2B45A',
+    fog: '#172E42',
+    keyTint: '#FFEAC2',
+  },
 };
 
 const GAME_BOX_COLORS = [

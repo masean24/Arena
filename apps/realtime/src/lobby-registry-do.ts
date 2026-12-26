@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  ALL_CAFE_DISTRICT_IDS,
   BRAND,
   JURAGAN_FRIEND_TIP_AMOUNT,
   censorProfanity,
@@ -22,12 +23,7 @@ const ALL_SUPPORTER_COSMETICS: SupporterCosmeticId[] = [
 ];
 const ALL_SUPPORTER_COSMETICS_JSON = JSON.stringify(ALL_SUPPORTER_COSMETICS);
 const SUPPORTER_COSMETIC_SET: ReadonlySet<string> = new Set(ALL_SUPPORTER_COSMETICS);
-const CAFE_DISTRICT_SET: ReadonlySet<string> = new Set<CafeDistrictId>([
-  'kampus',
-  'alun-alun',
-  'scbd',
-  'pantai',
-]);
+const CAFE_DISTRICT_SET: ReadonlySet<string> = new Set<string>(ALL_CAFE_DISTRICT_IDS);
 const CAFE_CODE_PATH_REGEX = /^\/cafe\/(JM-[A-Z0-9]{5})$/;
 const CAFE_VISIT_PATH_REGEX = /^\/cafe\/(JM-[A-Z0-9]{5})\/visit$/;
 

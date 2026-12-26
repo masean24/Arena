@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ALL_CAFE_DISTRICT_IDS,
   BRAND,
   JURAGAN_FRIEND_TIP_AMOUNT,
   censorProfanity,
@@ -18,6 +19,7 @@ export { LobbyRegistryDO, PartyRoomDO };
 
 const CAFE_CODE_REGEX = /^JM-[A-Z0-9]{5}$/;
 const CAFE_CODE_EXTRACT_REGEX = /\b(JM-[A-Z0-9]{5})\b/i;
+const ALL_DISTRICT_SET: ReadonlySet<string> = new Set<string>(ALL_CAFE_DISTRICT_IDS);
 const CAFE_API_DETAIL_REGEX = /^\/api\/cafe\/([^/]+)$/;
 const CAFE_API_VISIT_REGEX = /^\/api\/cafe\/([^/]+)\/visit$/;
 const textEncoder = new TextEncoder();
@@ -53,7 +55,7 @@ const CafeSyncSchema = z.object({
   cafeName: z.string().min(1).max(60),
   day: z.number().finite(),
   tier: z.number().finite(),
-  activeBranchId: z.enum(['kampus', 'alun-alun', 'scbd', 'pantai']),
+  activeBranchId: z.string().refine((id) => ALL_DISTRICT_SET.has(id), 'INVALID_DISTRICT'),
   branchCount: z.number().finite(),
   assetCount: z.number().finite(),
   unlockedGamesCount: z.number().finite(),

@@ -3,28 +3,40 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
+  BRANCH_MANAGER_DAILY_WAGE,
+  BRANCH_MANAGER_HIRE_COST,
+  BRANCH_MANAGER_PASSIVE_MULT,
   CAFE_GAME_SHELF,
   CAFE_MENU_ITEMS,
   CAFE_STAFF_ROLES,
   CAFE_TIERS,
+  CENTRAL_KITCHEN_LEVELS,
+  CENTRAL_KITCHEN_PACK_UNITS,
   CITY_ASSETS,
-  CITY_DISTRICTS,
+  CITY_REGIONS,
   JURAGAN_FRIEND_TIP_AMOUNT,
   SUPPORTER_COSMETICS,
   formatRupiah,
+  getCafeCityDef,
   getCafeDistrictDef,
   getCafeGameShelfDef,
   getCafeMenuItemDef,
   getCafeStaffRoleDef,
   getCafeTierDef,
+  getCentralKitchenLevelDef,
   getCityAssetDef,
+  getDistrictsForCity,
+  getMarketConditionDef,
   type ActiveGuest,
+  type CafeCityId,
   type CafeDistrictId,
   type CafeEmpireState,
   type CafePublicSnapshot,
+  type SecondFloorRoomType,
   type SupporterCosmeticId,
 } from '@arenaverse/config';
 import {
+  ArrowLeft,
   Building2,
   Check,
   Coffee,
@@ -35,7 +47,9 @@ import {
   Flame,
   Gift,
   HeartHandshake,
+  Home,
   Lock,
+  Map as MapIcon,
   MapPin,
   Moon,
   Pause,
@@ -48,14 +62,18 @@ import {
   Store,
   Swords,
   Trophy,
+  Truck,
   Users,
   UtensilsCrossed,
+  Warehouse,
   X,
 } from 'lucide-react';
 import { useSession } from '@/lib/session';
 import {
   applySupporterEntitlement,
   buildPublicSnapshot,
+  buildSecondFloorRoom,
+  buyPantryBulkStock,
   cleanTable,
   closeDayAndSummarize,
   computeNetWorth,
@@ -63,10 +81,14 @@ import {
   declineDuel,
   getActiveBranch,
   getEffectiveGameUnlockCost,
+  getEffectivePantryPackCost,
   getEffectiveRestockCost,
   getTotalDailyPassiveIncome,
+  getTotalSecondFloorRent,
   hasAsset,
+  hireBranchManager,
   hireOrUpgradeStaff,
+  maintainSecondFloorRoom,
   purchaseCityAsset,
   renameCafe,
   resolveDramaChoice,
@@ -77,12 +99,17 @@ import {
   startBrewOrder,
   startNextDay,
   switchActiveBranch,
+  switchActiveCity,
   tickCafeShift,
+  toggleCentralKitchenAuto,
   toggleSupporterCosmetic,
+  unlockCity,
   unlockCityBranch,
   unlockGameOnShelf,
   unlockMenuItem,
+  unlockSecondFloor,
   upgradeBranchTier,
+  upgradeCentralKitchen,
 } from './engine';
 import {
   fetchCafeLeaderboard,
@@ -98,6 +125,8 @@ import {
   type WallOfFameEntry,
 } from './storage';
 import { CafeDiorama25D, type CafeDioramaProps } from './CafeDiorama25D';
+import { CityWorldMap25D } from './CityWorldMap25D';
+import { SecondFloorPanel } from './SecondFloorPanel';
 import { LiveDuelModal } from './LiveDuelModal';
 import './juragan-meja.css';
 
@@ -110,8 +139,10 @@ const CafeDiorama3D = dynamic(
 );
 
 type MainTab = 'kafe' | 'upgrade' | 'kota' | 'sosial' | 'supporter';
-type UpgradeSubTab = 'tempat' | 'game' | 'menu' | 'staf';
+type UpgradeSubTab = 'tempat' | 'lantai2' | 'game' | 'menu' | 'staf';
 type ViewMode = '2.5d' | '3d';
+type SceneView = 'city' | 'interior';
+type FloorView = 1 | 2;
 
 interface ToastState {
   msg: string;
@@ -119,13 +150,6 @@ interface ToastState {
 }
 
 const SAWERIA_URL = process.env.NEXT_PUBLIC_SAWERIA_URL || 'https://saweria.co';
-
-const MAP_CONNECTIONS: readonly [CafeDistrictId, CafeDistrictId][] = [
-  ['kampus', 'alun-alun'],
-  ['alun-alun', 'scbd'],
-  ['alun-alun', 'pantai'],
-  ['scbd', 'pantai'],
-];
 
 const TIER_COLORS: Record<1 | 2 | 3 | 4, string> = {
   1: '#C8973C',
@@ -153,6 +177,8 @@ export function JuraganMejaClient() {
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
   const [viewMode, setViewMode] = useState<ViewMode>('2.5d');
+  const [sceneView, setSceneView] = useState<SceneView>('city');
+  const [floorView, setFloorView] = useState<FloorView>(1);
   const [activeTab, setActiveTab] = useState<MainTab>('kafe');
   const [upgradeSubTab, setUpgradeSubTab] = useState<UpgradeSubTab>('tempat');
 
@@ -802,24 +828,47 @@ export function JuraganMejaClient() {
               </button>
             </div>
 
-            <div className="jm-segmented" role="group" aria-label="Mode diorama">
+            <div className="jm-segmented" role="group" aria-label="Tampilan utama">
               <button
                 type="button"
+                id="jm-view-city-btn"
                 className="jm-seg-btn"
-                data-active={viewMode === '2.5d'}
-                onClick={() => setViewMode('2.5d')}
+                data-active={sceneView === 'city'}
+                onClick={() => setSceneView('city')}
               >
-                2.5D
+                <MapIcon size={12} /> {t('juragan.cityMapView')}
               </button>
               <button
                 type="button"
+                id="jm-view-interior-btn"
                 className="jm-seg-btn"
-                data-active={viewMode === '3d'}
-                onClick={() => setViewMode('3d')}
+                data-active={sceneView === 'interior'}
+                onClick={() => setSceneView('interior')}
               >
-                3D
+                <Store size={12} /> {t('juragan.interiorView')}
               </button>
             </div>
+
+            {sceneView === 'interior' && floorView === 1 && (
+              <div className="jm-segmented" role="group" aria-label="Mode diorama">
+                <button
+                  type="button"
+                  className="jm-seg-btn"
+                  data-active={viewMode === '2.5d'}
+                  onClick={() => setViewMode('2.5d')}
+                >
+                  2.5D
+                </button>
+                <button
+                  type="button"
+                  className="jm-seg-btn"
+                  data-active={viewMode === '3d'}
+                  onClick={() => setViewMode('3d')}
+                >
+                  3D
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
@@ -834,15 +883,226 @@ export function JuraganMejaClient() {
         </div>
       </header>
 
-      {/* ── Main Diorama Stage ── */}
-      <section className="jm-diorama-card" aria-label="Diorama Kafe">
-        <div className="jm-diorama-viewport">
-          {viewMode === '3d' ? (
-            <CafeDiorama3D {...dioramaProps} />
-          ) : (
-            <CafeDiorama25D {...dioramaProps} />
-          )}
-        </div>
+      {/* ── Main Stage: Papikos-Style 2.5D City World OR Interior Café (Lantai 1 / Lantai 2) ── */}
+      <section className="jm-diorama-card" aria-label={sceneView === 'city' ? 'Peta Kota' : 'Diorama Kafe'}>
+        {sceneView === 'city' ? (
+          <>
+            <div className="jm-city-bar">
+              <div className="jm-city-pills" role="group" aria-label="Pilih Kota">
+                {CITY_REGIONS.map((city) => {
+                  const unlocked = state.unlockedCityIds.includes(city.id);
+                  const isActive = state.activeCityId === city.id;
+                  const canAfford =
+                    state.branches.length >= city.requiredBranches && state.cash >= city.unlockCost;
+                  return (
+                    <button
+                      key={city.id}
+                      type="button"
+                      className={`jm-city-pill ${unlocked ? '' : 'is-locked'}`}
+                      data-active={isActive}
+                      onClick={() => {
+                        if (unlocked) {
+                          const res = switchActiveCity(state, city.id);
+                          if (res.ok) {
+                            commitState(res.state, true);
+                            showToast(
+                              locale === 'en'
+                                ? `Entered ${city.name.en}!`
+                                : `Masuk ke ${city.name.id}!`,
+                              'ok',
+                            );
+                          }
+                        } else {
+                          const res = unlockCity(state, city.id);
+                          if (res.ok) {
+                            commitState(res.state, true);
+                            showToast(
+                              locale === 'en'
+                                ? `${city.name.en} unlocked!`
+                                : `${city.name.id} resmi dibuka!`,
+                              'ok',
+                            );
+                          } else {
+                            showToast(
+                              res.error ||
+                                (locale === 'en'
+                                  ? `Needs ${city.requiredBranches} branches & ${formatRupiah(city.unlockCost)}`
+                                  : `Butuh ${city.requiredBranches} cabang & ${formatRupiah(city.unlockCost)}`),
+                              'warn',
+                            );
+                          }
+                        }
+                      }}
+                      title={city.bonusTag[locale]}
+                    >
+                      <span>{city.emoji}</span>
+                      <span>{city.name[locale]}</span>
+                      {!unlocked && (
+                        <span
+                          className="jm-mono"
+                          style={{ fontSize: '0.7rem', color: canAfford ? '#7EE8C0' : '#E2B45A' }}
+                        >
+                          <Lock size={10} style={{ verticalAlign: 'middle', marginRight: 2 }} />
+                          {formatRupiah(city.unlockCost)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const mkt = getMarketConditionDef(state.marketConditionId);
+                return (
+                  <span className={`jm-market-ticker is-${mkt.tone}`} title={mkt.description[locale]}>
+                    <span>{mkt.emoji}</span>
+                    <span>{mkt.name[locale]}</span>
+                  </span>
+                );
+              })()}
+            </div>
+
+            <div className="jm-city-viewport">
+              <CityWorldMap25D
+                activeCityId={state.activeCityId}
+                activeBranchId={state.activeBranchId}
+                branches={state.branches}
+                assets={state.assets}
+                centralKitchen={state.centralKitchen}
+                activeGuestsCountByBranch={{ [state.activeBranchId]: state.activeGuests.length }}
+                pendingDuel={state.pendingDuel}
+                enabledCosmetics={state.supporter.enabledCosmetics}
+                locale={locale}
+                onSelectBranch={(districtId) => {
+                  if (districtId !== state.activeBranchId) {
+                    const res = switchActiveBranch(state, districtId);
+                    if (res.ok) commitState(res.state, true);
+                  }
+                  setFloorView(1);
+                  setSceneView('interior');
+                }}
+                onBuyBranch={(districtId) => {
+                  const dist = getCafeDistrictDef(districtId);
+                  const res = unlockCityBranch(state, districtId);
+                  if (res.ok) {
+                    commitState(res.state, true);
+                    showToast(
+                      locale === 'en'
+                        ? `Opened branch at ${dist.name.en}!`
+                        : `Cabang baru di ${dist.name.id} resmi dibuka!`,
+                      'ok',
+                    );
+                  } else {
+                    showToast(res.error ?? (locale === 'en' ? 'Cannot buy plot yet' : 'Belum bisa membeli lahan ini'), 'warn');
+                  }
+                }}
+                onOpenSupplyChain={() => {
+                  setActiveTab('kota');
+                  showToast(
+                    locale === 'en'
+                      ? 'Manage Central Kitchen & Supply Market below!'
+                      : 'Kelola Central Kitchen & Bursa Bahan di tab Kota & Aset!',
+                    'info',
+                  );
+                }}
+                onOpenFloor2={(districtId) => {
+                  if (districtId !== state.activeBranchId) {
+                    const res = switchActiveBranch(state, districtId);
+                    if (res.ok) commitState(res.state, true);
+                  }
+                  setFloorView(2);
+                  setSceneView('interior');
+                }}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="jm-interior-bar">
+              <button
+                type="button"
+                className="jm-btn jm-btn-ghost jm-btn-sm"
+                onClick={() => setSceneView('city')}
+              >
+                <ArrowLeft size={14} /> {t('juragan.cityMapView')}
+              </button>
+
+              <div className="jm-floor-switch" role="group" aria-label="Pilih Lantai">
+                <button
+                  type="button"
+                  className="jm-floor-btn"
+                  data-active={floorView === 1}
+                  onClick={() => setFloorView(1)}
+                >
+                  <Coffee size={13} /> {t('juragan.floor1Cafe')}
+                </button>
+                <button
+                  type="button"
+                  className="jm-floor-btn"
+                  data-active={floorView === 2}
+                  onClick={() => setFloorView(2)}
+                >
+                  <Home size={13} /> {t('juragan.floor2Kos')}
+                  {activeBranch.secondFloor.unlocked && (
+                    <span className="jm-tag jm-tag-emerald" style={{ padding: '1px 6px', fontSize: '0.68rem' }}>
+                      {activeBranch.secondFloor.rooms.length}/4
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {floorView === 1 ? (
+              <div className="jm-diorama-viewport">
+                {viewMode === '3d' ? (
+                  <CafeDiorama3D {...dioramaProps} />
+                ) : (
+                  <CafeDiorama25D {...dioramaProps} />
+                )}
+              </div>
+            ) : (
+              <div style={{ padding: '6px 4px 10px' }}>
+                <SecondFloorPanel
+                  branch={activeBranch}
+                  cityId={state.activeCityId}
+                  cash={state.cash}
+                  locale={locale}
+                  onUnlockFloor={() => {
+                    const res = unlockSecondFloor(state);
+                    if (res.ok) {
+                      commitState(res.state, true);
+                      showToast(
+                        locale === 'en' ? 'Floor 2 built! Pick your first room!' : 'Lantai 2 resmi dibangun! Pilih kamar pertamamu!',
+                        'ok',
+                      );
+                    } else if (res.error) showToast(res.error, 'warn');
+                  }}
+                  onBuildRoom={(slot, roomType: SecondFloorRoomType) => {
+                    const res = buildSecondFloorRoom(state, slot, roomType);
+                    if (res.ok) {
+                      commitState(res.state, true);
+                      showToast(
+                        locale === 'en' ? 'Room ready & tenant moved in!' : 'Kamar siap & penyewa langsung masuk!',
+                        'ok',
+                      );
+                    } else if (res.error) showToast(res.error, 'warn');
+                  }}
+                  onMaintainRoom={(slot) => {
+                    const res = maintainSecondFloorRoom(state, slot);
+                    if (res.ok) {
+                      commitState(res.state, true);
+                      showToast(locale === 'en' ? 'Room sparkling clean!' : 'Kamar bersih & wangi lagi!', 'ok');
+                    } else if (res.error) showToast(res.error, 'warn');
+                  }}
+                  onGoUpgradeTier={() => {
+                    setActiveTab('upgrade');
+                    setUpgradeSubTab('tempat');
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
 
         {/* One-Thumb Quick Action Strip */}
         <div className="jm-quick-strip">
@@ -1170,16 +1430,17 @@ export function JuraganMejaClient() {
         </section>
       )}
 
-      {/* ── TAB 2: UPGRADE (4 Sub-Pills) ── */}
+      {/* ── TAB 2: UPGRADE (5 Sub-Pills) ── */}
       {activeTab === 'upgrade' && (
         <section className="jm-panel">
           <div className="jm-subtabs" role="tablist" aria-label="Kategori Upgrade">
             {(
               [
-                { id: 'tempat', label: 'Tempat (4 Tier)' },
-                { id: 'game', label: `Rak ${CAFE_GAME_SHELF.length} Game` },
-                { id: 'menu', label: 'Menu & Stok' },
-                { id: 'staf', label: 'Karyawan' },
+                { id: 'tempat', label: locale === 'en' ? 'Venue (4 Tiers)' : 'Tempat (4 Tier)' },
+                { id: 'lantai2', label: locale === 'en' ? 'Floor 2 Kos/Booth' : 'Lantai 2 Kos/Booth' },
+                { id: 'game', label: locale === 'en' ? `Shelf (${CAFE_GAME_SHELF.length})` : `Rak ${CAFE_GAME_SHELF.length} Game` },
+                { id: 'menu', label: locale === 'en' ? 'Menu & Stock' : 'Menu & Stok' },
+                { id: 'staf', label: locale === 'en' ? 'Staff & Manager' : 'Karyawan & Manajer' },
               ] as const
             ).map((sub) => (
               <button
@@ -1193,6 +1454,37 @@ export function JuraganMejaClient() {
               </button>
             ))}
           </div>
+
+          {upgradeSubTab === 'lantai2' && (
+            <SecondFloorPanel
+              branch={activeBranch}
+              cityId={state.activeCityId}
+              cash={state.cash}
+              locale={locale}
+              onUnlockFloor={() => {
+                const res = unlockSecondFloor(state);
+                if (res.ok) {
+                  commitState(res.state, true);
+                  showToast(locale === 'en' ? 'Floor 2 built!' : 'Lantai 2 resmi dibangun!', 'ok');
+                } else if (res.error) showToast(res.error, 'warn');
+              }}
+              onBuildRoom={(slot, roomType: SecondFloorRoomType) => {
+                const res = buildSecondFloorRoom(state, slot, roomType);
+                if (res.ok) {
+                  commitState(res.state, true);
+                  showToast(locale === 'en' ? 'Room built & tenant moved in!' : 'Kamar siap & penyewa masuk!', 'ok');
+                } else if (res.error) showToast(res.error, 'warn');
+              }}
+              onMaintainRoom={(slot) => {
+                const res = maintainSecondFloorRoom(state, slot);
+                if (res.ok) {
+                  commitState(res.state, true);
+                  showToast(locale === 'en' ? 'Room maintained!' : 'Kamar dirawat bersih!', 'ok');
+                } else if (res.error) showToast(res.error, 'warn');
+              }}
+              onGoUpgradeTier={() => setUpgradeSubTab('tempat')}
+            />
+          )}
 
           {upgradeSubTab === 'tempat' && (
             <>
@@ -1555,144 +1847,243 @@ export function JuraganMejaClient() {
                   );
                 })}
               </div>
+
+              <div className={`jm-card ${activeBranch.hasManager ? 'is-owned' : ''}`} style={{ marginTop: 12 }}>
+                <div className="jm-card-top">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <span className="jm-emoji-badge">👔</span>
+                    <div>
+                      <h3 className="jm-card-title">{t('juragan.branchManager')} — {activeDistrict.name[locale]}</h3>
+                      <span className="jm-tag jm-tag-emerald" style={{ marginTop: 4 }}>
+                        {locale === 'en'
+                          ? `Passive ×${BRANCH_MANAGER_PASSIVE_MULT}`
+                          : `Omzet Pasif ×${BRANCH_MANAGER_PASSIVE_MULT}`}
+                      </span>
+                    </div>
+                  </div>
+                  {activeBranch.hasManager && (
+                    <span className="jm-tag jm-tag-brass">
+                      <Check size={11} /> {locale === 'en' ? 'Active' : 'Aktif'}
+                    </span>
+                  )}
+                </div>
+                <p className="jm-muted">
+                  {locale === 'en'
+                    ? `Keeps ${activeDistrict.name.en} thriving while you manage other cities (+65% passive branch profit).`
+                    : `Jaga cabang ${activeDistrict.name.id} tetap ramai saat kamu kelola kota lain (laba pasif ×1.65).`}
+                </p>
+                <div className="jm-card-footer">
+                  <span className="jm-dim">
+                    {locale === 'en' ? 'Wage' : 'Gaji'}: {formatRupiah(BRANCH_MANAGER_DAILY_WAGE)}/{locale === 'en' ? 'day' : 'hr'}
+                  </span>
+                  {activeBranch.hasManager ? (
+                    <span className="jm-tag jm-tag-emerald">
+                      {locale === 'en' ? 'Manager Assigned' : 'Manajer Bertugas'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="jm-btn jm-btn-brass jm-btn-sm"
+                      disabled={state.cash < BRANCH_MANAGER_HIRE_COST}
+                      onClick={() => {
+                        const res = hireBranchManager(state);
+                        if (res.ok) {
+                          commitState(res.state, true);
+                          showToast(
+                            locale === 'en' ? 'Branch manager hired!' : 'Manajer cabang resmi bertugas!',
+                            'ok',
+                          );
+                        } else if (res.error) showToast(res.error, 'warn');
+                      }}
+                    >
+                      {t('juragan.hireManager')} ({formatRupiah(BRANCH_MANAGER_HIRE_COST)})
+                    </button>
+                  )}
+                </div>
+              </div>
             </>
           )}
         </section>
       )}
 
-      {/* ── TAB 3: KOTA & ASET (Papikos-inspired Empire Hub) ── */}
+      {/* ── TAB 3: KOTA & ASET (Fase 2A Supply Chain + 3 Kota + 10 Aset Properti) ── */}
       {activeTab === 'kota' && (
         <section className="jm-panel">
           <div className="jm-passive-banner">
             <div>
-              <strong>Total Income Pasif Harian</strong>
+              <strong>{locale === 'en' ? 'Total Daily Passive Income' : 'Total Income Pasif Harian'}</strong>
               <span className="jm-dim" style={{ marginLeft: 8 }}>
-                ({state.branches.length} cabang · {state.assets.length}/{CITY_ASSETS.length} aset)
+                ({state.branches.length}/12 {locale === 'en' ? 'branches' : 'cabang'} ·{' '}
+                {state.unlockedCityIds.length}/{CITY_REGIONS.length} {locale === 'en' ? 'cities' : 'kota'} ·{' '}
+                {state.assets.length}/{CITY_ASSETS.length} {locale === 'en' ? 'assets' : 'aset'})
               </span>
             </div>
             <strong className="jm-mono jm-text-emerald">
-              +{formatRupiah(totalPassiveDaily)} / hari
+              +{formatRupiah(totalPassiveDaily)} / {locale === 'en' ? 'day' : 'hari'}
             </strong>
           </div>
 
+          {/* Central Kitchen & Bursa Bahan Supply Hub (Fase 2A) */}
+          {(() => {
+            const ck = state.centralKitchen;
+            const ckDef = getCentralKitchenLevelDef(ck.level);
+            const nextCkDef = ck.level < 3 ? CENTRAL_KITCHEN_LEVELS[ck.level + 1] : null;
+            const packCost = getEffectivePantryPackCost(state);
+            const mkt = getMarketConditionDef(state.marketConditionId);
+            const hasVan = hasAsset(state, 'mobil-box');
+            const fillPct = ckDef.capacity > 0 ? Math.min(100, Math.round((ck.pantryStock / ckDef.capacity) * 100)) : 0;
+            return (
+              <div className="jm-supply-card" id="jm-central-kitchen-card">
+                <div className="jm-card-top">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="jm-emoji-badge"><Warehouse size={20} color="#7EE8C0" /></span>
+                    <div>
+                      <h3 className="jm-card-title">{t('juragan.centralKitchen')}</h3>
+                      <span className="jm-dim">
+                        Lv.{ck.level} · {ckDef.name[locale]}
+                      </span>
+                    </div>
+                  </div>
+                  <span className={`jm-market-ticker is-${mkt.tone}`}>
+                    <span>{mkt.emoji}</span>
+                    <span>{mkt.name[locale]}</span>
+                  </span>
+                </div>
+
+                <p className="jm-muted">{mkt.description[locale]}</p>
+
+                {ck.level >= 1 ? (
+                  <>
+                    <div className="jm-supply-stats">
+                      <span className="jm-tag jm-tag-emerald jm-mono">
+                        Pantry: {ck.pantryStock}/{ckDef.capacity}
+                      </span>
+                      <span className="jm-tag">
+                        {locale === 'en' ? `Upkeep ${formatRupiah(ckDef.dailyUpkeep)}/day` : `Rawat ${formatRupiah(ckDef.dailyUpkeep)}/hr`}
+                      </span>
+                      {hasVan && (
+                        <span className="jm-tag jm-tag-cyan">
+                          <Truck size={11} /> {locale === 'en' ? 'Van -20%' : 'Mobil Box -20%'}
+                        </span>
+                      )}
+                      {getTotalSecondFloorRent(state) > 0 && (
+                        <span className="jm-tag jm-tag-brass jm-mono">
+                          🏠 Kos: +{formatRupiah(getTotalSecondFloorRent(state))}/{locale === 'en' ? 'day' : 'hr'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="jm-progress" aria-label="Stok Central Kitchen">
+                      <div className="jm-progress-fill" style={{ width: `${fillPct}%` }} />
+                    </div>
+                    <div className="jm-card-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="jm-btn jm-btn-emerald jm-btn-sm"
+                        disabled={ck.pantryStock >= ckDef.capacity || state.cash < packCost}
+                        onClick={() => {
+                          const res = buyPantryBulkStock(state, 1);
+                          if (res.ok) {
+                            commitState(res.state, true);
+                            showToast(
+                              locale === 'en'
+                                ? `Bought +${CENTRAL_KITCHEN_PACK_UNITS} bulk pantry units!`
+                                : `Berhasil kulak +${CENTRAL_KITCHEN_PACK_UNITS} stok pantry!`,
+                              'ok',
+                            );
+                          } else if (res.error) showToast(res.error, 'warn');
+                        }}
+                      >
+                        +{CENTRAL_KITCHEN_PACK_UNITS} Pantry ({formatRupiah(packCost)})
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`jm-btn jm-btn-sm ${ck.autoDistribute ? 'jm-btn-brass' : 'jm-btn-ghost'}`}
+                        onClick={() => {
+                          const res = toggleCentralKitchenAuto(state);
+                          if (res.ok) {
+                            commitState(res.state, true);
+                            showToast(
+                              res.state.centralKitchen.autoDistribute
+                                ? locale === 'en' ? 'Auto-supply ON!' : 'Distribusi otomatis AKTIF!'
+                                : locale === 'en' ? 'Auto-supply PAUSED' : 'Distribusi otomatis NONAKTIF',
+                              'info',
+                            );
+                          }
+                        }}
+                      >
+                        <Truck size={13} />{' '}
+                        {ck.autoDistribute
+                          ? locale === 'en' ? 'Auto-Supply: ON' : 'Kirim Otomatis: ON'
+                          : locale === 'en' ? 'Auto-Supply: OFF' : 'Kirim Otomatis: OFF'}
+                      </button>
+
+                      {nextCkDef && (
+                        <button
+                          type="button"
+                          className="jm-btn jm-btn-ghost jm-btn-sm"
+                          disabled={state.cash < nextCkDef.upgradeCost}
+                          onClick={() => {
+                            const res = upgradeCentralKitchen(state);
+                            if (res.ok) {
+                              commitState(res.state, true);
+                              showToast(`Central Kitchen Lv.${res.state.centralKitchen.level}!`, 'ok');
+                            } else if (res.error) showToast(res.error, 'warn');
+                          }}
+                        >
+                          Upgrade Lv.{nextCkDef.level} ({formatRupiah(nextCkDef.upgradeCost)})
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="jm-card-footer">
+                    <span className="jm-dim">
+                      {locale === 'en'
+                        ? 'Auto-refill all branches & buy bulk when prices drop!'
+                        : 'Refill otomatis semua cabang & borong murah pas harga turun!'}
+                    </span>
+                    <button
+                      type="button"
+                      className="jm-btn jm-btn-emerald jm-btn-sm"
+                      disabled={!nextCkDef || state.cash < nextCkDef.upgradeCost}
+                      onClick={() => {
+                        const res = upgradeCentralKitchen(state);
+                        if (res.ok) {
+                          commitState(res.state, true);
+                          showToast(
+                            locale === 'en' ? 'Central Kitchen built! (+10 bonus pantry)' : 'Central Kitchen dibangun! (+10 stok awal)',
+                            'ok',
+                          );
+                        } else if (res.error) showToast(res.error, 'warn');
+                      }}
+                    >
+                      {locale === 'en' ? 'Build Hub' : 'Bangun Gudang'} ({formatRupiah(nextCkDef?.upgradeCost ?? 220000)})
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="jm-section-head">
             <h2 className="jm-section-title">
-              <MapPin size={18} className="jm-text-brass" /> Peta Kota Nusantara
+              <MapPin size={18} className="jm-text-brass" /> {getCafeCityDef(state.activeCityId).name[locale]}
             </h2>
-            <span className="jm-dim">Net Worth: <strong className="jm-mono jm-text-brass">{formatRupiah(netWorth)}</strong></span>
-          </div>
-
-          {/* Styled SVG Nusantara City Map */}
-          <div className="jm-city-map-card">
-            <svg
-              viewBox="0 0 100 90"
-              preserveAspectRatio="xMidYMid slice"
-              className="jm-city-map-svg"
-              role="img"
-              aria-label="Peta Kota Nusantara 4 Distrik"
+            <button
+              type="button"
+              className="jm-btn jm-btn-ghost jm-btn-sm"
+              onClick={() => {
+                setSceneView('city');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             >
-              {/* Soft contour roads/water */}
-              <path
-                d="M 8 76 Q 38 72 60 82 T 96 62 L 96 90 L 0 90 Z"
-                fill="rgba(60, 184, 176, 0.14)"
-              />
-              <path
-                d="M 6 24 Q 30 14 55 18 T 94 10"
-                fill="none"
-                stroke="rgba(226, 180, 90, 0.12)"
-                strokeWidth="0.6"
-              />
-              {MAP_CONNECTIONS.map(([fromId, toId]) => {
-                const from = getCafeDistrictDef(fromId);
-                const to = getCafeDistrictDef(toId);
-                const bothOwned =
-                  state.branches.some((b) => b.id === fromId) &&
-                  state.branches.some((b) => b.id === toId);
-                return (
-                  <line
-                    key={`${fromId}-${toId}`}
-                    x1={from.mapPos.x}
-                    y1={from.mapPos.y}
-                    x2={to.mapPos.x}
-                    y2={to.mapPos.y}
-                    stroke={bothOwned ? '#1EA876' : 'rgba(226, 180, 90, 0.35)'}
-                    strokeWidth={bothOwned ? '1.3' : '0.9'}
-                    strokeDasharray="2.4 2"
-                  />
-                );
-              })}
-
-              {CITY_DISTRICTS.map((dist) => {
-                const owned = state.branches.find((b) => b.id === dist.id);
-                const isActive = state.activeBranchId === dist.id;
-                const handleNodeClick = () => {
-                  if (owned) {
-                    if (isActive) return;
-                    const res = switchActiveBranch(state, dist.id);
-                    if (res.ok) {
-                      commitState(res.state, true);
-                      showToast(`Pindah ke cabang ${dist.name[locale]}!`, 'ok');
-                    }
-                  } else {
-                    const res = unlockCityBranch(state, dist.id);
-                    if (res.ok) {
-                      commitState(res.state, true);
-                      showToast(`Cabang baru dibuka: ${dist.name[locale]}!`, 'ok');
-                    } else if (res.error) {
-                      showToast(res.error, 'warn');
-                    }
-                  }
-                };
-
-                return (
-                  <g
-                    key={dist.id}
-                    className="jm-map-node"
-                    transform={`translate(${dist.mapPos.x}, ${dist.mapPos.y})`}
-                    onClick={handleNodeClick}
-                  >
-                    {owned && (
-                      <circle
-                        r={isActive ? 7.5 : 5.8}
-                        fill={isActive ? 'rgba(226, 180, 90, 0.25)' : 'rgba(30, 168, 118, 0.24)'}
-                      />
-                    )}
-                    <circle
-                      r={4.2}
-                      fill={owned ? (isActive ? '#F0CB7B' : '#1EA876') : '#2A1E17'}
-                      stroke={owned ? '#FFF6E0' : 'rgba(226, 180, 90, 0.5)'}
-                      strokeWidth="0.9"
-                    />
-                    <text
-                      y={-6.4}
-                      textAnchor="middle"
-                      fill="#F7EFE4"
-                      fontSize="3.2"
-                      fontWeight="700"
-                    >
-                      {dist.name[locale]}
-                    </text>
-                    <text
-                      y={8.4}
-                      textAnchor="middle"
-                      fill={owned ? '#79F0C1' : '#E2B45A'}
-                      fontSize="2.5"
-                      fontWeight="700"
-                    >
-                      {isActive
-                        ? 'AKTIF'
-                        : owned
-                          ? `T${owned.tier} · KLIK PINDAH`
-                          : formatRupiah(dist.unlockCost)}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+              <MapIcon size={13} /> {locale === 'en' ? 'View City Map' : 'Lihat Peta Kota'}
+            </button>
           </div>
 
           <div className="jm-grid-2">
-            {CITY_DISTRICTS.map((dist) => {
+            {getDistrictsForCity(state.activeCityId).map((dist) => {
               const owned = state.branches.find((b) => b.id === dist.id);
               const isActive = state.activeBranchId === dist.id;
               const meetsReq =
@@ -1718,7 +2109,7 @@ export function JuraganMejaClient() {
                         {locale === 'en' ? `Owned (T${owned.tier})` : `Dimiliki (T${owned.tier})`}
                       </span>
                     ) : (
-                      <span className="jm-tag">{locale === 'en' ? 'Locked' : 'Terkunci'}</span>
+                      <span className="jm-tag">{locale === 'en' ? 'For Sale' : 'DIJUAL'}</span>
                     )}
                   </div>
                   <p className="jm-muted">{dist.tagline[locale]}</p>
@@ -1732,33 +2123,30 @@ export function JuraganMejaClient() {
                         ? `Rent ${formatRupiah(dist.dailyRent)}/day`
                         : `Sewa ${formatRupiah(dist.dailyRent)}/hr`}
                     </span>
+                    {owned?.hasManager && <span>· 👔</span>}
+                    {owned?.secondFloor.unlocked && (
+                      <span>· 🏠 {owned.secondFloor.rooms.length}/4</span>
+                    )}
                   </div>
                   <div className="jm-card-footer">
                     {owned ? (
                       <button
                         type="button"
-                        className={`jm-btn jm-btn-sm jm-btn-block ${isActive ? 'jm-btn-ghost' : 'jm-btn-emerald'}`}
-                        disabled={isActive}
+                        className={`jm-btn jm-btn-sm jm-btn-block ${isActive ? 'jm-btn-brass' : 'jm-btn-emerald'}`}
                         onClick={() => {
-                          const res = switchActiveBranch(state, dist.id);
-                          if (res.ok) {
-                            commitState(res.state, true);
-                            showToast(
-                              locale === 'en'
-                                ? `Switched to ${dist.name[locale]}!`
-                                : `Berpindah ke ${dist.name[locale]}!`,
-                              'ok',
-                            );
+                          if (!isActive) {
+                            const res = switchActiveBranch(state, dist.id);
+                            if (res.ok) commitState(res.state, true);
                           }
+                          setFloorView(1);
+                          setSceneView('interior');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                       >
+                        <Store size={13} />{' '}
                         {isActive
-                          ? locale === 'en'
-                            ? 'Currently Managing'
-                            : 'Sedang Dikelola'
-                          : locale === 'en'
-                            ? 'Switch Active Branch'
-                            : 'Pindah Cabang Aktif'}
+                          ? locale === 'en' ? 'Enter Active Café' : 'Masuk Kafe Aktif'
+                          : locale === 'en' ? 'Switch & Enter' : 'Pindah & Masuk'}
                       </button>
                     ) : (
                       <>
@@ -1802,8 +2190,12 @@ export function JuraganMejaClient() {
 
           <div className="jm-section-head" style={{ marginTop: 8 }}>
             <h2 className="jm-section-title">
-              <Building2 size={18} className="jm-text-brass" /> Aset &amp; Investasi Kota (6)
+              <Building2 size={18} className="jm-text-brass" />{' '}
+              {locale === 'en'
+                ? `City Assets & Properties (${CITY_ASSETS.length})`
+                : `Aset & Properti Kota (${CITY_ASSETS.length})`}
             </h2>
+            <span className="jm-dim">Net Worth: <strong className="jm-mono jm-text-brass">{formatRupiah(netWorth)}</strong></span>
           </div>
 
           <div className="jm-grid-3">
@@ -2349,8 +2741,19 @@ export function JuraganMejaClient() {
                   <strong className="jm-mono jm-text-emerald">+{formatRupiah(sum.branchPassiveIncome)}</strong>
                 </div>
                 <div className="jm-ledger-row">
-                  <span>Income Pasif Aset Kota</span>
+                  <span>{locale === 'en' ? 'Floor 2 Kos & Booth Rent' : 'Sewa Kos & Booth Lantai 2'}</span>
+                  <strong className="jm-mono jm-text-emerald">+{formatRupiah(sum.secondFloorRentIncome ?? 0)}</strong>
+                </div>
+                <div className="jm-ledger-row">
+                  <span>{locale === 'en' ? 'City Assets Income' : 'Income Pasif Aset Kota'}</span>
                   <strong className="jm-mono jm-text-emerald">+{formatRupiah(sum.assetPassiveIncome)}</strong>
+                </div>
+                <div className="jm-ledger-row">
+                  <span>{locale === 'en' ? 'Supply Market' : 'Bursa Bahan'}</span>
+                  <strong className="jm-dim">
+                    {getMarketConditionDef(sum.marketConditionId ?? 'normal').emoji}{' '}
+                    {getMarketConditionDef(sum.marketConditionId ?? 'normal').name[locale]}
+                  </strong>
                 </div>
                 <div className="jm-ledger-row">
                   <span>Bonus / Taruhan Duel</span>
