@@ -890,7 +890,7 @@ export function Karambol3DStage({
         style={{
           position: 'relative',
           width: '100%',
-          height: 'clamp(460px, calc(100dvh - 110px), 780px)',
+          height: 'clamp(460px, calc(100dvh - 156px), 760px)',
           borderRadius: 18,
           overflow: 'hidden',
           border: '1px solid rgba(226, 180, 90, 0.28)',

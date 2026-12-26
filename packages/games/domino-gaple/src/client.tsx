@@ -788,7 +788,7 @@ export function DominoGapleStage({
         className="dg-shell"
         style={{
           position: 'relative',
-          height: 'clamp(500px, calc(100dvh - 110px), 800px)',
+          height: 'clamp(480px, calc(100dvh - 156px), 760px)',
           minHeight: 420,
           borderRadius: 20,
           overflow: 'hidden',

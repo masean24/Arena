@@ -423,7 +423,7 @@ export function LudoClassicStage({
         style={{
           position: 'relative',
           width: '100%',
-          height: 'clamp(520px, calc(100dvh - 120px), 840px)',
+          height: 'clamp(480px, calc(100dvh - 156px), 760px)',
           minHeight: 420,
           borderRadius: 20,
           overflow: 'hidden',

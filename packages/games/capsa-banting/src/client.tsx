@@ -220,7 +220,7 @@ const CB_STYLES = `
 }
 .cb-3d-viewport {
   width: 100%;
-  height: clamp(460px, calc(100dvh - 120px), 780px);
+  height: clamp(460px, calc(100dvh - 156px), 760px);
   min-height: 360px;
   position: relative;
   overflow: hidden;

@@ -1482,11 +1482,11 @@ export function ConnectFourScene3D({
             onDropColumn={handleDropColumn}
           />
 
-          {/* Opponent seated eye-to-eye across the café table behind the standing rack */}
+          {/* Opponent seated slightly offset so their face & plaque are visible beside the standing rack */}
           {opponent && (
             <SeatedAvatar3D
-              position={[0, 0, -2.15]}
-              rotationY={0}
+              position={[2.55, 0, -2.05]}
+              rotationY={-0.38}
               nickname={opponent.nickname}
               avatarConfig={opponent.avatarConfig}
               isActiveTurn={opponentIsActive}

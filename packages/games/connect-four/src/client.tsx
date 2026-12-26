@@ -305,7 +305,7 @@ export function ConnectFourStage({
         style={{
           position: 'relative',
           width: '100%',
-          height: 'clamp(460px, calc(100dvh - 120px), 780px)',
+          height: 'clamp(460px, calc(100dvh - 156px), 760px)',
           minHeight: 360,
           borderRadius: 20,
           overflow: 'hidden',

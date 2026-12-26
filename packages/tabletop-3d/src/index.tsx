@@ -1634,7 +1634,7 @@ export function TabletopCanvas({
         <WebGLErrorBoundary3D fallback={fallback}>
           <Canvas
             shadows
-            dpr={[1, 1.75]}
+            dpr={[1, 1.5]}
             gl={{
               antialias: true,
               powerPreference: 'high-performance',
@@ -1673,7 +1673,7 @@ export function TabletopCanvas({
               intensity={1.5}
               color="#ffe3b0"
               castShadow
-              shadow-mapSize={[2048, 2048]}
+              shadow-mapSize={[1024, 1024]}
               shadow-bias={-0.0004}
               shadow-normalBias={0.025}
               shadow-camera-near={1}
@@ -1684,14 +1684,9 @@ export function TabletopCanvas({
               shadow-camera-bottom={-12}
             />
 
-            {/* Cozy amber wall-sconce fill lights */}
-            <pointLight position={[-8.8, 4.4, -8.5]} intensity={46} distance={28} decay={2} color="#f5a64a" />
-            <pointLight position={[8.8, 4.4, -8.5]} intensity={44} distance={28} decay={2} color="#f5a64a" />
-            <pointLight position={[0, 5.2, 8.8]} intensity={20} distance={24} decay={2} color="#fde6b8" />
-
-            {/* Gentle emerald/teal bounce light so every piece pops */}
-            <pointLight position={[0, 1.0, -4.4]} intensity={14} distance={18} decay={2} color="#34d399" />
-            <pointLight position={[-7.5, 3.4, 2.2]} intensity={10} distance={18} decay={2} color="#2dd4bf" />
+            {/* Warm amber café fill light & gentle emerald table bounce */}
+            <pointLight position={[-6.5, 5.2, -6.5]} intensity={58} distance={32} decay={2} color="#f5b35a" />
+            <pointLight position={[1.5, 2.2, 4.5]} intensity={18} distance={22} decay={2} color="#34d399" />
 
             {showCafeRoom && <CafeLoungeRoom3D />}
 

@@ -839,8 +839,8 @@ export function ChessClassicStage({
         style={{
           position: 'relative',
           width: '100%',
-          maxWidth: 1180,
-          height: 'clamp(500px, calc(100dvh - 110px), 780px)',
+          maxWidth: '100%',
+          height: 'clamp(480px, calc(100dvh - 156px), 760px)',
           minHeight: 420,
           margin: '0 auto',
           borderRadius: 18,

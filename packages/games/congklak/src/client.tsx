@@ -590,7 +590,7 @@ export function CongklakStage({
         style={{
           position: 'relative',
           width: '100%',
-          height: 'clamp(520px, calc(100dvh - 110px), 840px)',
+          height: 'clamp(480px, calc(100dvh - 156px), 760px)',
           minHeight: 380,
           borderRadius: 18,
           overflow: 'hidden',

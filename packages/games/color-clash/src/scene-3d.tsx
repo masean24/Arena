@@ -1255,7 +1255,7 @@ export function ColorClashScene3D({
       maxAzimuthAngle={0.68}
       minDistance={3.8}
       maxDistance={13.5}
-      height="clamp(520px, calc(100dvh - 110px), 840px)"
+      height="clamp(480px, calc(100dvh - 156px), 760px)"
       minHeight={420}
       fallback={fallback}
       onPointerMissed={() => {

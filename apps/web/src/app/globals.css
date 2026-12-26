@@ -1947,6 +1947,14 @@
   .av-daily-strip-meta {
     justify-content: space-between;
   }
+  .av-daily-pills {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .av-profile-chip {
+    padding: 4px;
+    gap: 0;
+  }
   .av-daily-card-list {
     grid-template-columns: minmax(0, 1fr);
   }

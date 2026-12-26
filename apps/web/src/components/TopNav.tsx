@@ -175,7 +175,7 @@ export function TopNav({ activeTab = 'lobby', onTabChange, onOpenProfile, showTa
                     height: 9,
                     borderRadius: '50%',
                     background: 'var(--av-emerald)',
-                    border: '2px solid #101726',
+                    border: '2px solid var(--av-surface)',
                   }}
                 />
               )}
